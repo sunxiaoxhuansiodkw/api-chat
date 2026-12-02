@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-API 聊天 · Flask + PWA 单文件版（v1.2）
+API 聊天 · Flask + PWA 单文件版（v1.2.1）
 =================================
 
 一个可以直接「添加到主屏幕」的聊天应用：聊天界面、PWA 清单、Service Worker
@@ -9,7 +9,8 @@ API 聊天 · Flask + PWA 单文件版（v1.2）
 
 版本
 ----
-v1.2（当前）：每个厂商独立记 Key 和模型、切换自动恢复上次配置
+v1.2.1（当前）：修缓存——首页 no-store、Service Worker 换缓存名并清旧缓存
+v1.2：每个厂商独立记 Key 和模型、切换自动恢复上次配置
 v1.1：多厂商切换、一键拉取模型列表、DeepSeek 风格界面、思考过程展示
 v1.0：单厂商、手填模型名
 
@@ -46,7 +47,7 @@ app.json.ensure_ascii = False
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.2"
+VERSION = "1.2.1"
 
 # ---------------------------------------------------------------------------
 # PWA 配置
@@ -82,7 +83,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v1';
+const CACHE = 'api-chat-v3';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -93,7 +94,11 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener('fetch', (event) => {
@@ -731,7 +736,7 @@ button { cursor: pointer; border: 0; background: none; }
     <div class="head-text">
       <h1>API 聊天</h1>
       <span class="badge" id="modelBadge">deepseek-chat</span>
-      <span class="ver">v1.2</span>
+      <span class="ver">v1.2.1</span>
     </div>
     <button class="icon" id="clearBtn" type="button" aria-label="清空对话" title="清空对话">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -1664,7 +1669,11 @@ def _apply_event(raw, state, out):
 
 @app.get("/")
 def index():
-    return Response(INDEX_HTML, mimetype="text/html")
+    # 页面本身不缓存：改了 UI 之后浏览器/Service Worker 才不会一直塞旧版
+    resp = Response(INDEX_HTML, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    return resp
 
 
 @app.get("/manifest.json")
