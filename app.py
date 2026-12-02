@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-API 聊天 · Flask + PWA 单文件版（v1.1）
+API 聊天 · Flask + PWA 单文件版（v1.2）
 =================================
 
 一个可以直接「添加到主屏幕」的聊天应用：聊天界面、PWA 清单、Service Worker
@@ -9,7 +9,8 @@ API 聊天 · Flask + PWA 单文件版（v1.1）
 
 版本
 ----
-v1.1（当前）：多厂商切换、一键拉取模型列表、DeepSeek 风格界面、思考过程展示
+v1.2（当前）：每个厂商独立记 Key 和模型、切换自动恢复上次配置
+v1.1：多厂商切换、一键拉取模型列表、DeepSeek 风格界面、思考过程展示
 v1.0：单厂商、手填模型名
 
 功能
@@ -45,7 +46,7 @@ app.json.ensure_ascii = False
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.1"
+VERSION = "1.2"
 
 # ---------------------------------------------------------------------------
 # PWA 配置
@@ -730,7 +731,7 @@ button { cursor: pointer; border: 0; background: none; }
     <div class="head-text">
       <h1>API 聊天</h1>
       <span class="badge" id="modelBadge">deepseek-chat</span>
-      <span class="ver">v1.1</span>
+      <span class="ver">v1.2</span>
     </div>
     <button class="icon" id="clearBtn" type="button" aria-label="清空对话" title="清空对话">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -837,7 +838,8 @@ button { cursor: pointer; border: 0; background: none; }
     baseUrl: 'https://api.deepseek.com',
     apiKey: '',
     model: 'deepseek-chat',
-    systemPrompt: ''
+    systemPrompt: '',
+    byProvider: {}
   };
 
   var settings = Object.assign({}, DEFAULTS);
@@ -875,6 +877,16 @@ button { cursor: pointer; border: 0; background: none; }
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
         settings = Object.assign({}, DEFAULTS, saved);
       }
+      if (!settings.byProvider || typeof settings.byProvider !== 'object' || Array.isArray(settings.byProvider)) {
+        settings.byProvider = {};
+      }
+      // 1.0/1.1 升级上来：把当前这一份配置登记成「这个厂商的记忆」
+      if (settings.baseUrl && settings.apiKey && !settings.byProvider[normBase(settings.baseUrl)]) {
+        settings.byProvider[normBase(settings.baseUrl)] = {
+          key: settings.apiKey,
+          model: settings.model || ''
+        };
+      }
       var history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
       if (Array.isArray(history)) {
         messages = history.filter(function (m) {
@@ -882,6 +894,41 @@ button { cursor: pointer; border: 0; background: none; }
         });
       }
     } catch (err) { /* 本地数据坏了就当第一次用 */ }
+  }
+
+  /* ---------------- 厂商记忆 ---------------- */
+
+  function normBase(url) {
+    return String(url || '').trim().replace(/\/+$/, '').toLowerCase();
+  }
+
+  function savedOf(base) {
+    var rec = settings.byProvider[normBase(base)];
+    return rec && typeof rec === 'object' ? rec : null;
+  }
+
+  /* 换了厂商：把该厂商上次用的 Key 和模型填回去，没有就清空 Key */
+  function applyProvider(base, model) {
+    // 切走之前先把当前这家记下来，避免没点保存就丢
+    var oldBase = els.baseUrl.value.trim();
+    var oldKey = els.apiKey.value.trim();
+    if (oldBase && oldKey && normBase(oldBase) !== normBase(base)) {
+      settings.byProvider[normBase(oldBase)] = { key: oldKey, model: els.model.value.trim() };
+    }
+
+    var rec = savedOf(base);
+    els.baseUrl.value = base;
+    if (rec && rec.key) {
+      els.apiKey.value = rec.key;
+    } else {
+      els.apiKey.value = '';
+    }
+    els.model.value = (rec && rec.model) || model || '';
+    els.modelStatus.textContent = rec
+      ? '已恢复这个厂商上次的配置'
+      : (base ? '' : '');
+    document.getElementById('modelList').innerHTML = '';
+    return !!rec;
   }
 
   function persist() {
@@ -1299,9 +1346,16 @@ button { cursor: pointer; border: 0; background: none; }
 
   function openSettings() {
     els.baseUrl.value = settings.baseUrl;
-    els.apiKey.value = settings.apiKey;
-    els.model.value = settings.model;
+    var rec = savedOf(settings.baseUrl);
+    els.apiKey.value = (rec && rec.key) || settings.apiKey;
+    els.model.value = (rec && rec.model) || settings.model;
     els.system.value = settings.systemPrompt;
+    els.modelStatus.textContent = rec ? '这个厂商已存过 Key' : '';
+    document.getElementById('modelList').innerHTML = '';
+    var all = document.querySelectorAll('#presets button');
+    for (var i = 0; i < all.length; i++) {
+      all[i].classList.toggle('on', normBase(all[i].dataset.base) === normBase(settings.baseUrl));
+    }
     els.modal.hidden = false;
     setTimeout(function () { els.apiKey.focus(); }, 80);
   }
@@ -1325,11 +1379,15 @@ button { cursor: pointer; border: 0; background: none; }
       return;
     }
 
+    var key = els.apiKey.value.trim();
+    settings.byProvider[normBase(baseUrl)] = { key: key, model: model };
+
     settings = {
       baseUrl: baseUrl,
-      apiKey: els.apiKey.value.trim(),
+      apiKey: key,
       model: model,
-      systemPrompt: els.system.value.trim()
+      systemPrompt: els.system.value.trim(),
+      byProvider: settings.byProvider
     };
 
     try {
@@ -1465,11 +1523,16 @@ button { cursor: pointer; border: 0; background: none; }
     var all = document.querySelectorAll('#presets button');
     for (var i = 0; i < all.length; i++) all[i].classList.remove('on');
     btn.classList.add('on');
-    els.baseUrl.value = btn.dataset.base;
-    if (btn.dataset.model) els.model.value = btn.dataset.model;
-    els.modelStatus.textContent = '';
-    document.getElementById('modelList').innerHTML = '';
-    toast('已填入 ' + btn.textContent.trim());
+    var restored = applyProvider(btn.dataset.base, btn.dataset.model);
+    toast(restored ? ('已恢复 ' + btn.textContent.trim() + ' 的配置') : ('已填入 ' + btn.textContent.trim()));
+  });
+
+  els.baseUrl.addEventListener('change', function () {
+    var rec = savedOf(els.baseUrl.value);
+    if (!rec) return;
+    if (!els.apiKey.value.trim() && rec.key) els.apiKey.value = rec.key;
+    if (rec.model && !els.model.value.trim()) els.model.value = rec.model;
+    els.modelStatus.textContent = '已恢复这个厂商上次的配置';
   });
 
   document.getElementById('fetchModels').addEventListener('click', fetchModels);
