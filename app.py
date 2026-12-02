@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-API 聊天 · Flask + PWA 单文件版
+API 聊天 · Flask + PWA 单文件版（v1.1）
 =================================
 
 一个可以直接「添加到主屏幕」的聊天应用：聊天界面、PWA 清单、Service Worker
 全部塞在这一个 app.py 里，不依赖 templates/ 和 static/ 目录。
 
+版本
+----
+v1.1（当前）：多厂商切换、一键拉取模型列表、DeepSeek 风格界面、思考过程展示
+v1.0：单厂商、手填模型名
+
 功能
 ----
-- 接任意 OpenAI 兼容接口（DeepSeek / OpenAI / 智谱 / Kimi / Ollama ...）
+- 接任意 OpenAI 兼容接口（DeepSeek / Kimi / 智谱 / 通义 / 混元 / 方舟 / 硅基流动 / OpenAI / Ollama）
+- 设置面板内置 9 家厂商预设，点一下自动填好地址和默认模型
+- 「拉取列表」按钮走 /api/models 取回该接口全部可用模型，点输入框即可选
 - 服务端转发流式请求（SSE），页面实时打字，避免浏览器 CORS 限制
 - 支持 reasoning_content（DeepSeek-R1 这类思考模型会显示「思考中」折叠块）
 - 对话和设置存在浏览器 localStorage 里
@@ -38,6 +45,7 @@ app.json.ensure_ascii = False
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
+VERSION = "1.1"
 
 # ---------------------------------------------------------------------------
 # PWA 配置
@@ -620,6 +628,60 @@ button { cursor: pointer; border: 0; background: none; }
 
 .install-tip { margin: 14px 0 0; color: #4f5566; font-size: 11px; line-height: 1.55; text-align: center; }
 
+/* ---------- v1.1：厂商切换 / 模型拉取 / DeepSeek 风格 ---------- */
+.ver {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.row { display: flex; gap: 8px; }
+.row input { flex: 1; min-width: 0; }
+
+.mini {
+  flex: 0 0 auto;
+  padding: 0 13px;
+  border: 1px solid rgba(77, 107, 254, 0.42);
+  border-radius: 9px;
+  color: #a9b8ff;
+  background: rgba(77, 107, 254, 0.1);
+  font-size: 12.5px;
+  white-space: nowrap;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+.mini:hover { background: rgba(77, 107, 254, 0.18); }
+.mini:disabled { opacity: 0.45; cursor: default; }
+
+.model-status {
+  min-height: 15px;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+.presets button.on {
+  border-color: rgba(77, 107, 254, 0.62);
+  color: #fff;
+  background: rgba(77, 107, 254, 0.16);
+}
+
+/* DeepSeek 客户端那种感觉：助手回答不套气泡，文字直接铺开 */
+.msg.assistant .bubble {
+  padding-left: 0;
+  padding-right: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.msg.assistant .avatar { background: #4d6bfe; }
+.logo { background: linear-gradient(135deg, #4d6bfe, #6f83ff); }
+.send { background: #4d6bfe; box-shadow: 0 6px 16px rgba(77, 107, 254, 0.3); }
+.msg.user .bubble { background: #4d6bfe; }
+
 /* ---------- Toast ---------- */
 .toast {
   position: fixed;
@@ -668,6 +730,7 @@ button { cursor: pointer; border: 0; background: none; }
     <div class="head-text">
       <h1>API 聊天</h1>
       <span class="badge" id="modelBadge">deepseek-chat</span>
+      <span class="ver">v1.1</span>
     </div>
     <button class="icon" id="clearBtn" type="button" aria-label="清空对话" title="清空对话">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -718,8 +781,13 @@ button { cursor: pointer; border: 0; background: none; }
 
     <div class="presets" id="presets">
       <button type="button" data-base="https://api.deepseek.com" data-model="deepseek-chat">DeepSeek</button>
+      <button type="button" data-base="https://api.moonshot.cn/v1" data-model="kimi-k2.6">Kimi</button>
+      <button type="button" data-base="https://open.bigmodel.cn/api/paas/v4" data-model="glm-4-flash">智谱 GLM</button>
+      <button type="button" data-base="https://dashscope.aliyuncs.com/compatible-mode/v1" data-model="qwen-plus">通义千问</button>
+      <button type="button" data-base="https://api.hunyuan.cloud.tencent.com/v1" data-model="hunyuan-turbos-latest">腾讯混元</button>
+      <button type="button" data-base="https://ark.cn-beijing.volces.com/api/v3" data-model="doubao-seed-1-6">火山方舟</button>
+      <button type="button" data-base="https://api.siliconflow.cn/v1" data-model="Qwen/Qwen3-8B">硅基流动</button>
       <button type="button" data-base="https://api.openai.com/v1" data-model="gpt-4o-mini">OpenAI</button>
-      <button type="button" data-base="https://open.bigmodel.cn/api/paas/v4" data-model="glm-4-flash">智谱</button>
       <button type="button" data-base="http://127.0.0.1:11434/v1" data-model="qwen2.5:7b">本地 Ollama</button>
     </div>
 
@@ -735,7 +803,12 @@ button { cursor: pointer; border: 0; background: none; }
 
     <label class="field">
       <span>模型</span>
-      <input id="setModel" placeholder="deepseek-chat" autocapitalize="off" spellcheck="false">
+      <div class="row">
+        <input id="setModel" list="modelList" placeholder="deepseek-chat" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button class="mini" id="fetchModels" type="button">拉取列表</button>
+      </div>
+      <datalist id="modelList"></datalist>
+      <div class="model-status" id="modelStatus"></div>
     </label>
 
     <label class="field">
@@ -790,6 +863,7 @@ button { cursor: pointer; border: 0; background: none; }
     baseUrl: $('#setBaseUrl'),
     apiKey: $('#setApiKey'),
     model: $('#setModel'),
+    modelStatus: $('#modelStatus'),
     system: $('#setSystem')
   };
 
@@ -1267,6 +1341,70 @@ button { cursor: pointer; border: 0; background: none; }
     toast('已保存');
   }
 
+  /* ---------------- 模型列表 ---------------- */
+
+  var fetching = false;
+
+  function fillModelList(ids) {
+    var list = document.getElementById('modelList');
+    list.innerHTML = '';
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < ids.length; i++) {
+      var opt = document.createElement('option');
+      opt.value = ids[i];
+      frag.appendChild(opt);
+    }
+    list.appendChild(frag);
+  }
+
+  function fetchModels() {
+    if (fetching) return;
+
+    var baseUrl = els.baseUrl.value.trim();
+    if (!baseUrl) {
+      toast('先填接口地址');
+      els.baseUrl.focus();
+      return;
+    }
+
+    var btn = document.getElementById('fetchModels');
+    fetching = true;
+    btn.disabled = true;
+    btn.textContent = '拉取中…';
+    els.modelStatus.textContent = '正在请求 ' + baseUrl + '/models';
+
+    function done() {
+      fetching = false;
+      btn.disabled = false;
+      btn.textContent = '拉取列表';
+    }
+
+    fetch('/api/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseUrl: baseUrl, apiKey: els.apiKey.value.trim() })
+    })
+      .then(function (res) {
+        return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+      })
+      .then(function (r) {
+        var data = r.data || {};
+        if (!r.ok || data.error) throw new Error(data.error || ('HTTP ' + r.status));
+        var ids = data.models || [];
+        if (!ids.length) throw new Error('这个接口没有返回模型列表');
+        fillModelList(ids);
+        els.modelStatus.textContent = '共 ' + ids.length + ' 个模型，点模型输入框可直接选';
+        if (!els.model.value.trim()) els.model.value = ids[0];
+        toast('拉到 ' + ids.length + ' 个模型');
+        done();
+      })
+      .catch(function (err) {
+        els.modelStatus.textContent = '拉取失败：' + ((err && err.message) || '网络错误');
+        toast('拉取失败');
+        done();
+      });
+  }
+
   /* ---------------- 小工具 ---------------- */
 
   function toast(text) {
@@ -1324,10 +1462,17 @@ button { cursor: pointer; border: 0; background: none; }
   document.getElementById('presets').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-base]');
     if (!btn) return;
+    var all = document.querySelectorAll('#presets button');
+    for (var i = 0; i < all.length; i++) all[i].classList.remove('on');
+    btn.classList.add('on');
     els.baseUrl.value = btn.dataset.base;
     if (btn.dataset.model) els.model.value = btn.dataset.model;
-    toast('已填入 ' + btn.textContent);
+    els.modelStatus.textContent = '';
+    document.getElementById('modelList').innerHTML = '';
+    toast('已填入 ' + btn.textContent.trim());
   });
+
+  document.getElementById('fetchModels').addEventListener('click', fetchModels);
 
   document.getElementById('chips').addEventListener('click', function (e) {
     var btn = e.target.closest('button');
@@ -1499,6 +1644,11 @@ def icon_512():
 @app.get("/api/health")
 def health():
     return jsonify(ok=True, name="flask-api-chat")
+
+
+@app.get("/api/version")
+def version():
+    return jsonify(version=VERSION, name="flask-api-chat")
 
 
 @app.post("/api/models")
@@ -1700,7 +1850,7 @@ def api_chat():
 
 
 if __name__ == "__main__":
-    print("\n  API 聊天（Flask + PWA）")
+    print("\n  API 聊天 v%s（Flask + PWA）" % VERSION)
     print("  本机访问: http://127.0.0.1:%d" % PORT)
     if HOST == "0.0.0.0":
         print("  局域网访问: http://<本机局域网 IP>:%d" % PORT)

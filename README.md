@@ -1,9 +1,18 @@
-# API 聊天 · Flask + PWA 单文件版
+# API 聊天 · Flask + PWA（v1.1）
 
 一个可以直接「添加到主屏幕」的聊天应用。聊天界面、PWA 清单、Service Worker 全部塞在 `app.py` 里，不依赖 `templates/` 和 `static/` 目录。
 
-> ⚠️ **安全提醒**：本程序**没有身份鉴权**，后端的 `/api/chat` 会把请求里带过来的 `baseUrl`、`apiKey` 原样转发出去。
+> ⚠️ **安全提醒**：本程序**没有身份鉴权**，后端的 `/api/chat`、`/api/models` 会把请求里带过来的 `baseUrl`、`apiKey` 原样转发出去。
 > 只适合本机（`127.0.0.1`）或家里局域网使用，**不要直接丢到公网**——那等于给全网开了一个免费代理入口。真要对外提供，先加访问口令校验。
+
+## 版本历史
+
+| 版本 | 说明 |
+| --- | --- |
+| **v1.1** | 多厂商切换（9 家预设，一键填地址+默认模型）、一键拉取模型列表、DeepSeek 风格界面、思考过程折叠展示、新增 `/api/version` |
+| **v1.0** | 首版：单厂商、手填模型名、流式输出、PWA |
+
+旧版本可用 git 取回：`git checkout v1.0`
 
 ## 快速开始
 
@@ -30,27 +39,31 @@ python app.py
 | `HOST` | `127.0.0.1` | 监听地址。改成 `0.0.0.0` 同一 WiFi 下的手机就能访问（加 `http://你的电脑IP:5000`） |
 | `PORT` | `5000` | 监听端口 |
 
-局域网举例：
+## 内置厂商预设
 
-```bash
-HOST=0.0.0.0 python app.py
-```
+设置面板里点一下就会自动填好接口地址和默认模型：
 
-## 配置
+| 厂商 | 接口地址 | 默认模型 |
+| --- | --- | --- |
+| DeepSeek | `https://api.deepseek.com` | `deepseek-chat` |
+| Kimi（月之暗面） | `https://api.moonshot.cn/v1` | `kimi-k2.6` |
+| 智谱 GLM | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-flash` |
+| 通义千问（百炼） | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` |
+| 腾讯混元 | `https://api.hunyuan.cloud.tencent.com/v1` | `hunyuan-turbos-latest` |
+| 火山方舟（豆包） | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-seed-1-6` |
+| 硅基流动 | `https://api.siliconflow.cn/v1` | `Qwen/Qwen3-8B` |
+| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
+| 本地 Ollama | `http://127.0.0.1:11434/v1` | `qwen2.5:7b` |
 
-首次打开会自动弹出设置面板，填三项：
-
-1. **接口地址**：例如 `https://api.deepseek.com`
-2. **API Key**：只存在你手机/电脑的浏览器里，服务端不落盘
-3. **模型名**：例如 `deepseek-chat`
-
-面板里的快捷按钮会帮你填好常见服务（DeepSeek / OpenAI / 智谱 / 本地 Ollama）的地址和模型名。
+> 预设只负责省事，模型名不一定是最新的。点「拉取列表」会向当前地址请求 `/models`，把该 Key 下所有可用模型取回来，点模型输入框就能选。
+> 换了厂商记得换对应的 API Key，本版本只存一份 Key。
 
 ## 功能
 
-- 接任意 OpenAI 兼容接口（DeepSeek / OpenAI / 智谱 / Kimi / Ollama ...）
-- 服务端转发流式请求（SSE），页面实时打字，避免浏览器 CORS 限制
-- 支持 `reasoning_content`（DeepSeek-R1 这类思考模型会显示「思考中」折叠块）
+- 接任意 OpenAI 兼容接口，9 家厂商一键切换
+- 一键拉取模型列表（走服务端 `/api/models`，绕开浏览器 CORS）
+- 服务端转发流式请求（SSE），页面实时打字
+- 支持 `reasoning_content`：思考模型会先显示「思考中…」折叠块，回答出来后折叠成「已思考」
 - 对话和设置存在浏览器 `localStorage` 里
 - PWA：manifest + Service Worker，可全屏 standalone 运行
 
@@ -62,7 +75,8 @@ HOST=0.0.0.0 python app.py
 | GET | `/manifest.json` | PWA 清单 |
 | GET | `/sw.js` | Service Worker |
 | GET | `/api/health` | 健康检查 |
-| POST | `/api/models` | 转发上游模型列表（前端暂未使用） |
+| GET | `/api/version` | 版本号 |
+| POST | `/api/models` | 转发上游模型列表 |
 | POST | `/api/chat` | 转发上游 `/chat/completions` 流式请求 |
 
 `/api/chat` 的请求体：
@@ -77,6 +91,8 @@ HOST=0.0.0.0 python app.py
 }
 ```
 
+`/api/models` 的请求体只要 `{ "baseUrl": "...", "apiKey": "..." }`。
+
 ## 文件说明
 
 | 文件 | 说明 |
@@ -89,7 +105,7 @@ HOST=0.0.0.0 python app.py
 
 ## 已知问题
 
-- `/api/models` 后端已经写好，但前端界面没调用，所以没有「一键拉取模型列表」的按钮
-- 用的是 Flask 自带的开发服务器，不适合对外提供生产服务
+- 只存一份 API Key，多厂商来回切要重新填；想记住多家 Key 得自己改 `localStorage` 结构
 - Service Worker 会缓存 `/`，改过页面后手机上可能要清一次缓存才看到新版
-- API Key 明文存在浏览器 `localStorage`，别在公用设备上用
+- 用的是 Flask 自带的开发服务器，不适合对外提供生产服务
+- 火山方舟的模型名是推理接入点 ID，不是模型代号，拉取列表拿到的可能是 endpoint，选之前看清楚
