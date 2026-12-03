@@ -44,10 +44,48 @@ from flask import Flask, Response, jsonify, request, stream_with_context
 
 app = Flask(__name__)
 app.json.ensure_ascii = False
+# 带图片的请求会大一些，给个上限，超过直接 413
+app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
+
+IMAGE_PART_LIMIT = 8 * 1024 * 1024  # 单张 dataURL 上限（约 6MB 原图）
+
+
+def _clean_content(content, allow_image):
+    """把消息内容收敛成两种安全形态：纯字符串，或 [{type:text}, {type:image_url}]"""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return None
+
+    parts = []
+    img_bytes = 0
+    for part in content:
+        if not isinstance(part, dict):
+            continue
+        kind = part.get("type")
+        if kind == "text" and isinstance(part.get("text"), str):
+            text = part["text"]
+            if text:
+                parts.append({"type": "text", "text": text})
+        elif kind == "image_url" and allow_image:
+            image = part.get("image_url")
+            url = image.get("url") if isinstance(image, dict) else image
+            if not isinstance(url, str):
+                continue
+            if not url.startswith("data:image/"):
+                continue
+            if len(url) > IMAGE_PART_LIMIT:
+                raise ValueError("图片太大，换小一点的")
+            img_bytes += len(url)
+            if img_bytes > 24 * 1024 * 1024:
+                raise ValueError("一次贴的图片太多了")
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+
+    return parts or None
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.4"
+VERSION = "1.5"
 
 # ---------------------------------------------------------------------------
 # PWA 配置
@@ -83,7 +121,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v6';
+const CACHE = 'api-chat-v7';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -800,6 +838,65 @@ button { cursor: pointer; border: 0; background: none; }
   -webkit-clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
 }
 
+/* ---------- v1.5：图片附件 ---------- */
+.attach {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  align-self: flex-end;
+  margin: 2px 0 2px 0;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--muted);
+}
+.attach:hover { background: var(--ov-2); color: var(--text); }
+.attach svg { width: 17px; height: 17px; }
+
+.attach-strip {
+  display: flex;
+  gap: 8px;
+  max-width: 760px;
+  margin: 0 auto 7px;
+  padding: 1px;
+  overflow-x: auto;
+}
+.thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 54px;
+  height: 54px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.uimgs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+.uimgs img {
+  display: block;
+  max-width: 178px;
+  max-height: 178px;
+  border-radius: 12px;
+  border: 1px solid var(--hair-2);
+  background: var(--surface-2);
+}
+
 /* ---------- v1.4：多会话 / 重新生成 / 编辑重发 ---------- */
 .msg-acts { display: flex; gap: 12px; margin-top: 7px; }
 .msg.user .msg-acts { justify-content: flex-end; }
@@ -811,6 +908,8 @@ button { cursor: pointer; border: 0; background: none; }
 }
 .msg-acts button:hover { color: var(--accent-ink); opacity: 1; }
 .msg.user { flex-wrap: wrap; }
+.msg.user.media { flex-direction: column; align-items: flex-end; }
+.msg.user.media .uimgs { justify-content: flex-end; margin-bottom: 6px; }
 .msg.user .msg-acts.under { width: 100%; justify-content: flex-end; margin-top: 2px; margin-bottom: 0; }
 
 .editbar {
@@ -905,7 +1004,7 @@ button { cursor: pointer; border: 0; background: none; }
     <div class="head-text">
       <h1>API 聊天</h1>
       <span class="badge" id="modelBadge">deepseek-chat</span>
-      <span class="ver">v1.4</span>
+      <span class="ver">v1.5</span>
     </div>
     <button class="icon" id="themeBtn" type="button" aria-label="切换白天/黑夜" title="切换白天/黑夜">
       <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -948,7 +1047,13 @@ button { cursor: pointer; border: 0; background: none; }
       <span>正在编辑历史消息，发送后会替换它后面全部内容</span>
       <button type="button" id="editCancel">取消</button>
     </div>
+    <div class="attach-strip" id="attachStrip" hidden></div>
     <div class="composer">
+      <button class="attach" id="attachBtn" type="button" aria-label="加图片" title="加图片">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.2 12.2 12.6 20.8a5.5 5.5 0 0 1-7.8-7.8l8.7-8.7a3.6 3.6 0 0 1 5.1 5.1l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l8-8"/>
+        </svg>
+      </button>
       <textarea id="input" rows="1" placeholder="说点什么…" enterkeyhint="send" aria-label="输入消息"></textarea>
       <button class="send" id="sendBtn" type="button" aria-label="发送">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -959,6 +1064,7 @@ button { cursor: pointer; border: 0; background: none; }
         <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
       </button>
     </div>
+    <input type="file" id="fileInput" accept="image/*" multiple hidden>
   </footer>
 </div>
 
@@ -1048,6 +1154,7 @@ button { cursor: pointer; border: 0; background: none; }
   var currentId = '';
   var messages = [];
   var editingIndex = -1;
+  var pendingImages = [];
   var streaming = false;
   var controller = null;
   var paintRaf = 0;
@@ -1071,6 +1178,9 @@ button { cursor: pointer; border: 0; background: none; }
     model: $('#setModel'),
     modelStatus: $('#modelStatus'),
     system: $('#setSystem'),
+    attachBtn: $('#attachBtn'),
+    attachStrip: $('#attachStrip'),
+    fileInput: $('#fileInput'),
     convosModal: $('#convosModal'),
     cvList: $('#cvList'),
     editBar: $('#editBar')
@@ -1118,6 +1228,9 @@ button { cursor: pointer; border: 0; background: none; }
               return {
                 role: m.role,
                 content: m.content,
+                images: (Array.isArray(m.images) ? m.images : []).filter(function (u) {
+                  return typeof u === 'string' && u.indexOf('data:image/') === 0;
+                }),
                 reasoning: m.reasoning || '',
                 error: m.error || '',
                 stopped: !!m.stopped
@@ -1216,25 +1329,46 @@ button { cursor: pointer; border: 0; background: none; }
         convos = keep;
       }
 
-      var slim = convos.map(function (c) {
-        return {
-          id: c.id,
-          title: c.title || '',
-          createdAt: c.createdAt,
-          updatedAt: c.updatedAt,
-          messages: c.messages.map(function (m) {
-            return {
-              role: m.role,
-              content: m.content || '',
-              reasoning: m.reasoning || '',
-              error: m.error || '',
-              stopped: m.stopped || false
-            };
-          })
-        };
-      });
+      function buildDoc() {
+        return convos.map(function (c) {
+          return {
+            id: c.id,
+            title: c.title || '',
+            createdAt: c.createdAt,
+            updatedAt: c.updatedAt,
+            messages: c.messages.map(function (m) {
+              return {
+                role: m.role,
+                content: m.content || '',
+                images: (m.images || []).slice(),
+                reasoning: m.reasoning || '',
+                error: m.error || '',
+                stopped: m.stopped || false
+              };
+            })
+          };
+        });
+      }
 
-      localStorage.setItem(CONVOS_KEY, JSON.stringify(slim));
+      try {
+        localStorage.setItem(CONVOS_KEY, JSON.stringify(buildDoc()));
+      } catch (quotaErr) {
+        // 存不下：先扔掉别的对话里的图片，再不行就全扔，宁可丢图也别丢对话
+        convos.forEach(function (c) {
+          if (c.id !== currentId) c.messages.forEach(function (m) { m.images = []; });
+        });
+        try {
+          localStorage.setItem(CONVOS_KEY, JSON.stringify(buildDoc()));
+        } catch (quotaErr2) {
+          convos.forEach(function (c) {
+            c.messages.forEach(function (m) { m.images = []; });
+          });
+          pendingImages = [];
+          renderAttach();
+          localStorage.setItem(CONVOS_KEY, JSON.stringify(buildDoc()));
+          toast('本地存不下了，历史里的图片已清掉');
+        }
+      }
       localStorage.setItem(CUR_KEY, currentId);
       try { localStorage.removeItem(HISTORY_KEY); } catch (e) { /* 老键留着也没用 */ }
     } catch (err) { /* 配额满了就放弃 */ }
@@ -1343,6 +1477,8 @@ button { cursor: pointer; border: 0; background: none; }
     if (id === currentId) { closeConvos(); return; }
     cancelEdit();
     currentId = id;
+    pendingImages = [];
+    renderAttach();
     setMessages(curConv().messages);
     renderAll();
     persist();
@@ -1391,7 +1527,9 @@ button { cursor: pointer; border: 0; background: none; }
     if (streaming) { toast('等这条回完再改'); return; }
     if (!messages[i] || messages[i].role !== 'user') return;
     editingIndex = i;
-    els.input.value = messages[i].content;
+    els.input.value = messages[i].content || '';
+    pendingImages = (messages[i].images || []).slice();
+    renderAttach();
     autoGrow();
     updateSendState();
     els.editBar.hidden = false;
@@ -1401,6 +1539,8 @@ button { cursor: pointer; border: 0; background: none; }
 
   function cancelEdit(keepText) {
     editingIndex = -1;
+    pendingImages = [];
+    if (els.attachStrip) renderAttach();
     if (els.editBar) els.editBar.hidden = true;
     if (!keepText) {
       els.input.value = '';
@@ -1442,6 +1582,93 @@ button { cursor: pointer; border: 0; background: none; }
     if (act === 'edit') startEdit(i);
     else if (act === 'regen') regenerate();
     else if (act === 'copy') copyText(messages[i] && messages[i].content, '已复制这条回复');
+  }
+
+  /* ---------------- 图片附件 ---------------- */
+
+  function compressImage(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//.test(file.type || '')) { reject(new Error('不是图片文件')); return; }
+      var src = URL.createObjectURL(file);
+      var img = new Image();
+
+      img.onload = function () {
+        var w = img.naturalWidth || 1;
+        var h = img.naturalHeight || 1;
+        var max = 1024;
+        var quality = 0.72;
+        var data = '';
+
+        for (var round = 0; round < 3; round++) {
+          var scale = Math.min(1, max / Math.max(w, h));
+          var cw = Math.max(1, Math.round(w * scale));
+          var ch = Math.max(1, Math.round(h * scale));
+          var cv = document.createElement('canvas');
+          cv.width = cw;
+          cv.height = ch;
+          var ctx = cv.getContext('2d');
+          ctx.fillStyle = '#fff';           // 透明 PNG 转 JPEG 会变黑，先垫白
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          data = cv.toDataURL('image/jpeg', quality);
+          if (data.length <= 300000) break;
+          max = Math.round(max * 0.75);
+          quality = Math.max(0.4, quality - 0.1);
+        }
+
+        URL.revokeObjectURL(src);
+        if (data.length > 460000) { reject(new Error('这张图压不小，换一张试试')); return; }
+        resolve(data);
+      };
+
+      img.onerror = function () { URL.revokeObjectURL(src); reject(new Error('这张图读不出来')); };
+      img.src = src;
+    });
+  }
+
+  function renderAttach() {
+    els.attachStrip.innerHTML = '';
+    if (!pendingImages.length) { els.attachStrip.hidden = true; return; }
+    els.attachStrip.hidden = false;
+
+    pendingImages.forEach(function (url, idx) {
+      var box = document.createElement('div');
+      box.className = 'thumb';
+      var im = document.createElement('img');
+      im.src = url;
+      im.alt = '待发送图片';
+      box.appendChild(im);
+
+      var x = document.createElement('button');
+      x.type = 'button';
+      x.textContent = '×';
+      x.title = '移除';
+      x.addEventListener('click', function () {
+        pendingImages.splice(idx, 1);
+        renderAttach();
+        updateSendState();
+      });
+      box.appendChild(x);
+      els.attachStrip.appendChild(box);
+    });
+  }
+
+  function addFiles(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    if (!pendingImages.length && list.length > 4) toast('一条消息最多带 4 张图');
+    list = list.slice(0, Math.max(0, 4 - pendingImages.length));
+
+    list.forEach(function (f) {
+      compressImage(f).then(function (data) {
+        if (pendingImages.length >= 4) return;
+        pendingImages.push(data);
+        renderAttach();
+        updateSendState();
+      }).catch(function (err) {
+        toast((err && err.message) || '图片处理失败');
+      });
+    });
   }
 
   /* ---------------- Markdown ---------------- */
@@ -1592,10 +1819,24 @@ button { cursor: pointer; border: 0; background: none; }
     bubble.className = 'bubble';
 
     if (m.role === 'user') {
-      var p = document.createElement('p');
-      p.className = 'utext';
-      p.textContent = m.content;
-      bubble.appendChild(p);
+      if (m.images && m.images.length) {
+        var uimgs = document.createElement('div');
+        uimgs.className = 'uimgs';
+        m.images.forEach(function (u) {
+          var im = document.createElement('img');
+          im.src = u;
+          im.alt = '图片';
+          uimgs.appendChild(im);
+        });
+        wrap.classList.add('media');
+        wrap.appendChild(uimgs);
+      }
+      if (m.content) {
+        var p = document.createElement('p');
+        p.className = 'utext';
+        p.textContent = m.content;
+        bubble.appendChild(p);
+      }
     } else {
       if (m.reasoning || m.pending) {
         var details = document.createElement('details');
@@ -1631,7 +1872,7 @@ button { cursor: pointer; border: 0; background: none; }
       }
     }
 
-    wrap.appendChild(bubble);
+    if (m.content || m.role !== 'user') wrap.appendChild(bubble);
 
     // 小按钮行：用户那条放到气泡外面，免得跟消息内容混在一起
     var acts = [];
@@ -1712,7 +1953,7 @@ button { cursor: pointer; border: 0; background: none; }
   function updateSendState() {
     els.send.hidden = streaming;
     els.stop.hidden = !streaming;
-    els.send.disabled = !els.input.value.trim();
+    els.send.disabled = !els.input.value.trim() && !pendingImages.length;
   }
 
   function autoGrow() {
@@ -1734,8 +1975,18 @@ button { cursor: pointer; border: 0; background: none; }
     controller = new AbortController();
 
     var history = messages.filter(function (m) {
-      return !m.pending && m.content && !(m.role === 'assistant' && m.error && !m.content);
+      if (m.pending) return false;
+      if (m.role === 'assistant' && m.error && !m.content) return false;
+      return !!(m.content || (m.images && m.images.length));
     }).map(function (m) {
+      if (m.role === 'user' && m.images && m.images.length) {
+        var parts = [];
+        if (m.content) parts.push({ type: 'text', text: m.content });
+        m.images.forEach(function (u) {
+          parts.push({ type: 'image_url', image_url: { url: u } });
+        });
+        return { role: 'user', content: parts };
+      }
       return { role: m.role, content: m.content };
     });
 
@@ -1833,7 +2084,7 @@ button { cursor: pointer; border: 0; background: none; }
     if (streaming) return;
 
     var content = String(text || '').trim();
-    if (!content) return;
+    if (!content && !pendingImages.length) return;
 
     if (!settings.model) {
       openSettings();
@@ -1854,10 +2105,13 @@ button { cursor: pointer; border: 0; background: none; }
       if (els.editBar) els.editBar.hidden = true;
     }
 
-    messages.push({ role: 'user', content: content });
+    var imgs = pendingImages.slice();
+    messages.push({ role: 'user', content: content, images: imgs });
     var asst = { role: 'assistant', content: '', reasoning: '', pending: true };
     messages.push(asst);
 
+    pendingImages = [];
+    renderAttach();
     els.input.value = '';
     autoGrow();
     renderAll();
@@ -2027,6 +2281,24 @@ button { cursor: pointer; border: 0; background: none; }
     nearBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 80;
   });
 
+  els.attachBtn.addEventListener('click', function () { els.fileInput.click(); });
+  els.fileInput.addEventListener('change', function () {
+    addFiles(els.fileInput.files);
+    els.fileInput.value = '';
+  });
+
+  document.addEventListener('paste', function (e) {
+    var items = (e.clipboardData && e.clipboardData.items) || [];
+    var files = [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].kind === 'file' && /^image\//.test(items[i].type || '')) {
+        var f = items[i].getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length) { e.preventDefault(); addFiles(files); }
+  });
+
   document.getElementById('convosBtn').addEventListener('click', openConvos);
   document.getElementById('closeConvos').addEventListener('click', closeConvos);
   document.getElementById('editCancel').addEventListener('click', function () { cancelEdit(); });
@@ -2038,6 +2310,8 @@ button { cursor: pointer; border: 0; background: none; }
     var c = mkConv([]);
     convos.unshift(c);
     currentId = c.id;
+    pendingImages = [];
+    renderAttach();
     setMessages(c.messages);
     cancelEdit();
     renderAll();
@@ -2422,8 +2696,13 @@ def api_chat():
         if not isinstance(item, dict):
             continue
         role = item.get("role")
-        content = item.get("content")
-        if role in ("system", "user", "assistant") and isinstance(content, str):
+        if role not in ("system", "user", "assistant"):
+            continue
+        try:
+            content = _clean_content(item.get("content"), allow_image=(role == "user"))
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        if content:
             messages.append({"role": role, "content": content})
 
     system_prompt = str(data.get("systemPrompt") or "").strip()
