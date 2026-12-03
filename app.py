@@ -47,7 +47,7 @@ app.json.ensure_ascii = False
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.2.1"
+VERSION = "1.3"
 
 # ---------------------------------------------------------------------------
 # PWA 配置
@@ -83,7 +83,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v3';
+const CACHE = 'api-chat-v4';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -148,18 +148,89 @@ INDEX_HTML = r"""<!doctype html>
 :root {
   color-scheme: dark;
   --bg: #000000;
+  --veil: #000000;            /* 切换主题时铺开的底色，必须等于目标 --bg */
   --panel: #0c0c11;
+  --bar: rgba(0, 0, 0, 0.72);
+  --bar-2: rgba(14, 14, 20, 0.94);
+  --sheet-bg: #0d0d13;
+  --toast-bg: rgba(24, 24, 33, 0.97);
+  --scrim: rgba(0, 0, 0, 0.68);
+  --code-bg: #07070b;
+  --surface-2: #1c1c26;
   --line: #1f1f29;
   --line-2: #2d2d3a;
   --text: #eef0f7;
+  --text-strong: #ffffff;
   --muted: #8b90a2;
   --dim: #5d6172;
   --accent: #5b8cff;
   --accent-2: #a06bff;
+  --accent-ink: #a9b8ff;
+  --link: #86a8ff;
+  --link-line: rgba(134, 168, 255, 0.3);
+  --quote-ink: #b9c3d6;
+  --inline-ink: #d6e2ff;
+  --code-ink: #cfe0ff;
   --danger: #ff6b6b;
+  --danger-ink: #ffb3b3;
+  --danger-bg: rgba(255, 107, 107, 0.08);
+  --ov-1: rgba(255, 255, 255, 0.032);
+  --ov-2: rgba(255, 255, 255, 0.06);
+  --ov-3: rgba(255, 255, 255, 0.08);
+  --ov-4: rgba(255, 255, 255, 0.10);
+  --ov-5: rgba(255, 255, 255, 0.03);
+  --hair: rgba(255, 255, 255, 0.06);
+  --hair-2: rgba(255, 255, 255, 0.08);
+  --hair-3: rgba(255, 255, 255, 0.13);
+  --phi: rgba(0, 0, 0, 0.22);
+  --shadow: rgba(0, 0, 0, 0.5);
+  --shadow-lg: rgba(0, 0, 0, 0.55);
+  --glow-a: rgba(91, 140, 255, 0.16);
+  --glow-b: rgba(160, 107, 255, 0.12);
   --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC",
     "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --veil: #ffffff;
+  --panel: #ffffff;
+  --bar: rgba(255, 255, 255, 0.82);
+  --bar-2: rgba(255, 255, 255, 0.97);
+  --sheet-bg: #ffffff;
+  --toast-bg: rgba(252, 252, 254, 0.98);
+  --scrim: rgba(18, 22, 34, 0.34);
+  --code-bg: #f5f6f9;
+  --surface-2: #eceff5;
+  --line: #e4e7ee;
+  --line-2: #d2d6e0;
+  --text: #14161c;
+  --text-strong: #000000;
+  --muted: #5f6675;
+  --dim: #98a0ad;
+  --accent-ink: #2b4ad0;
+  --link: #2456d8;
+  --link-line: rgba(36, 86, 216, 0.24);
+  --quote-ink: #4a5261;
+  --inline-ink: #253b66;
+  --code-ink: #1b2434;
+  --danger-ink: #c62d2d;
+  --danger-bg: rgba(214, 52, 52, 0.08);
+  --ov-1: rgba(17, 20, 30, 0.035);
+  --ov-2: rgba(17, 20, 30, 0.055);
+  --ov-3: rgba(17, 20, 30, 0.075);
+  --ov-4: rgba(17, 20, 30, 0.10);
+  --ov-5: rgba(17, 20, 30, 0.028);
+  --hair: rgba(17, 20, 30, 0.07);
+  --hair-2: rgba(17, 20, 30, 0.09);
+  --hair-3: rgba(17, 20, 30, 0.15);
+  --phi: rgba(17, 20, 30, 0.04);
+  --shadow: rgba(17, 20, 30, 0.12);
+  --shadow-lg: rgba(17, 20, 30, 0.18);
+  --glow-a: rgba(91, 140, 255, 0.10);
+  --glow-b: rgba(160, 107, 255, 0.07);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -188,8 +259,8 @@ body::before {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(620px 420px at 18% -8%, rgba(91, 140, 255, 0.16), transparent 62%),
-    radial-gradient(520px 400px at 100% 6%, rgba(160, 107, 255, 0.12), transparent 62%);
+    radial-gradient(620px 420px at 18% -8%, var(--glow-a), transparent 62%),
+    radial-gradient(520px 400px at 100% 6%, var(--glow-b), transparent 62%);
 }
 
 button, input, textarea { font: inherit; color: inherit; }
@@ -210,8 +281,8 @@ button { cursor: pointer; border: 0; background: none; }
   align-items: center;
   gap: 10px;
   padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(0, 0, 0, 0.72);
+  border-bottom: 1px solid var(--hair);
+  background: var(--bar);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   z-index: 5;
@@ -245,7 +316,7 @@ button { cursor: pointer; border: 0; background: none; }
   border-radius: 99px;
   border: 1px solid rgba(91, 140, 255, 0.24);
   background: rgba(91, 140, 255, 0.1);
-  color: #a9b8ff;
+  color: var(--accent-ink);
   font-family: var(--mono);
   font-size: 10.5px;
   white-space: nowrap;
@@ -264,8 +335,8 @@ button { cursor: pointer; border: 0; background: none; }
   transition: background 0.15s ease, color 0.15s ease;
 }
 .icon svg { width: 17px; height: 17px; }
-.icon:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
-.icon:active { background: rgba(255, 255, 255, 0.1); }
+.icon:hover { background: var(--ov-2); color: var(--text); }
+.icon:active { background: var(--ov-4); }
 
 /* ---------- 消息区 ---------- */
 .chat { position: relative; flex: 1; min-height: 0; }
@@ -306,9 +377,9 @@ button { cursor: pointer; border: 0; background: none; }
 .msg.assistant .bubble {
   flex: 1;
   padding: 11px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--hair-2);
   border-radius: 5px 16px 16px 16px;
-  background: rgba(255, 255, 255, 0.032);
+  background: var(--ov-1);
 }
 
 .avatar {
@@ -333,9 +404,9 @@ button { cursor: pointer; border: 0; background: none; }
 /* 思考过程 */
 .reasoning {
   margin: 0 0 8px;
-  border: 1px dashed rgba(255, 255, 255, 0.13);
+  border: 1px dashed var(--hair-3);
   border-radius: 10px;
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--phi);
   overflow: hidden;
 }
 .reasoning summary {
@@ -350,7 +421,7 @@ button { cursor: pointer; border: 0; background: none; }
   padding: 0 11px 9px;
   max-height: 220px;
   overflow-y: auto;
-  color: #96a0b6;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.65;
   white-space: pre-wrap;
@@ -375,41 +446,41 @@ button { cursor: pointer; border: 0; background: none; }
   border-left: 3px solid rgba(91, 140, 255, 0.6);
   border-radius: 0 8px 8px 0;
   background: rgba(91, 140, 255, 0.07);
-  color: #b9c3d6;
+  color: var(--quote-ink);
 }
 .md blockquote p:last-child { margin-bottom: 0; }
 .md hr { margin: 15px 0; border: 0; border-top: 1px solid var(--line); }
-.md a { color: #86a8ff; text-decoration: none; border-bottom: 1px solid rgba(134, 168, 255, 0.3); }
-.md strong { color: #fff; font-weight: 650; }
+.md a { color: var(--link); text-decoration: none; border-bottom: 1px solid var(--link-line); }
+.md strong { color: var(--text-strong); font-weight: 650; }
 .md del { color: var(--dim); }
 .md code {
   padding: 1px 5px;
   border-radius: 5px;
-  background: #1c1c26;
-  color: #d6e2ff;
+  background: var(--surface-2);
+  color: var(--inline-ink);
   font-family: var(--mono);
   font-size: 0.87em;
 }
 
-.code { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #07070b; }
+.code { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--code-bg); }
 .code-h {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--ov-5);
   color: var(--dim);
   font-family: var(--mono);
   font-size: 10.5px;
 }
 .copy { padding: 2px 5px; border-radius: 4px; color: var(--dim); font-size: 10.5px; }
-.copy:hover { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+.copy:hover { color: var(--text); background: var(--ov-3); }
 .code pre {
   margin: 0;
   padding: 10px 12px;
   overflow-x: auto;
-  color: #cfe0ff;
+  color: var(--code-ink);
   font-family: var(--mono);
   font-size: 12.4px;
   line-height: 1.6;
@@ -447,8 +518,8 @@ button { cursor: pointer; border: 0; background: none; }
   padding: 8px 11px;
   border: 1px solid rgba(255, 107, 107, 0.3);
   border-radius: 9px;
-  background: rgba(255, 107, 107, 0.08);
-  color: #ffb3b3;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
   font-size: 12.5px;
   line-height: 1.55;
   word-break: break-word;
@@ -489,7 +560,7 @@ button { cursor: pointer; border: 0; background: none; }
   padding: 8px 13px;
   border: 1px solid var(--line);
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--ov-5);
   color: var(--muted);
   font-size: 12.5px;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
@@ -501,7 +572,7 @@ button { cursor: pointer; border: 0; background: none; }
   position: relative;
   z-index: 3;
   padding: 6px 12px calc(10px + env(safe-area-inset-bottom));
-  background: linear-gradient(to top, #000 58%, transparent);
+  background: linear-gradient(to top, var(--bg) 58%, transparent);
 }
 
 .composer {
@@ -513,13 +584,13 @@ button { cursor: pointer; border: 0; background: none; }
   padding: 6px 6px 6px 14px;
   border: 1px solid var(--line);
   border-radius: 22px;
-  background: rgba(14, 14, 20, 0.94);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+  background: var(--bar-2);
+  box-shadow: 0 12px 34px var(--shadow);
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 .composer:focus-within {
   border-color: rgba(91, 140, 255, 0.55);
-  box-shadow: 0 0 0 3px rgba(91, 140, 255, 0.1), 0 12px 34px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 3px rgba(91, 140, 255, 0.1), 0 12px 34px var(--shadow);
 }
 
 #input {
@@ -553,7 +624,8 @@ button { cursor: pointer; border: 0; background: none; }
 .send:active { transform: scale(0.94); }
 .send:disabled { opacity: 0.35; cursor: default; }
 .send.stop {
-  background: #232330;
+  background: var(--surface-2);
+  color: var(--text);
   border: 1px solid var(--line-2);
   box-shadow: none;
 }
@@ -567,7 +639,7 @@ button { cursor: pointer; border: 0; background: none; }
   align-items: flex-end;
   justify-content: center;
   padding: 0;
-  background: rgba(0, 0, 0, 0.68);
+  background: var(--scrim);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }
@@ -582,8 +654,8 @@ button { cursor: pointer; border: 0; background: none; }
   border: 1px solid var(--line);
   border-bottom: 0;
   border-radius: 20px 20px 0 0;
-  background: #0d0d13;
-  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.55);
+  background: var(--sheet-bg);
+  box-shadow: 0 -20px 60px var(--shadow-lg);
   animation: up 0.24s cubic-bezier(0.22, 0.8, 0.35, 1);
 }
 @keyframes up { from { transform: translateY(30px); opacity: 0.4; } }
@@ -609,13 +681,13 @@ button { cursor: pointer; border: 0; background: none; }
   border: 1px solid var(--line);
   border-radius: 9px;
   outline: 0;
-  background: #07070b;
+  background: var(--code-bg);
   color: var(--text);
   font-size: 13.5px;
 }
 .field textarea { resize: vertical; min-height: 60px; line-height: 1.55; font-family: var(--font); }
 .field input:focus, .field textarea:focus { border-color: rgba(91, 140, 255, 0.6); }
-.field input::placeholder, .field textarea::placeholder { color: #4b5263; }
+.field input::placeholder, .field textarea::placeholder { color: var(--dim); }
 
 .sheet-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .btn {
@@ -632,14 +704,14 @@ button { cursor: pointer; border: 0; background: none; }
   box-shadow: 0 6px 16px rgba(70, 90, 240, 0.3);
 }
 
-.install-tip { margin: 14px 0 0; color: #4f5566; font-size: 11px; line-height: 1.55; text-align: center; }
+.install-tip { margin: 14px 0 0; color: var(--dim); font-size: 11px; line-height: 1.55; text-align: center; }
 
 /* ---------- v1.1：厂商切换 / 模型拉取 / DeepSeek 风格 ---------- */
 .ver {
   flex: 0 0 auto;
   padding: 1px 6px;
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--ov-2);
   color: var(--dim);
   font-family: var(--mono);
   font-size: 10px;
@@ -653,7 +725,7 @@ button { cursor: pointer; border: 0; background: none; }
   padding: 0 13px;
   border: 1px solid rgba(77, 107, 254, 0.42);
   border-radius: 9px;
-  color: #a9b8ff;
+  color: var(--accent-ink);
   background: rgba(77, 107, 254, 0.1);
   font-size: 12.5px;
   white-space: nowrap;
@@ -672,7 +744,7 @@ button { cursor: pointer; border: 0; background: none; }
 
 .presets button.on {
   border-color: rgba(77, 107, 254, 0.62);
-  color: #fff;
+  color: var(--text-strong);
   background: rgba(77, 107, 254, 0.16);
 }
 
@@ -699,15 +771,36 @@ button { cursor: pointer; border: 0; background: none; }
   padding: 9px 16px;
   border: 1px solid var(--line-2);
   border-radius: 99px;
-  background: rgba(24, 24, 33, 0.97);
+  background: var(--toast-bg);
   color: var(--text);
   font-size: 12.5px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 12px 30px var(--shadow);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- v1.3：白天 / 黑夜 ---------- */
+.ico-sun { display: none; }
+:root[data-theme="dark"] .ico-sun { display: block; }
+:root[data-theme="dark"] .ico-moon { display: none; }
+:root[data-theme="light"] .ico-sun { display: none; }
+:root[data-theme="light"] .ico-moon { display: block; }
+
+/* 切换时从按钮处扩散的圆形色块 */
+.veil {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+  background: var(--veil);
+  clip-path: circle(0px at 50% 50%);
+  -webkit-clip-path: circle(0px at 50% 50%);
+  opacity: 1;
+  will-change: clip-path, opacity;
+  transition: clip-path 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+}
 
 @media (max-width: 639px) {
   /* iOS 上输入框小于 16px 会在聚焦时自动放大页面 */
@@ -724,6 +817,20 @@ button { cursor: pointer; border: 0; background: none; }
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
 }
 </style>
+<script>
+/* 首帧就定好主题，避免白屏闪一下 */
+(function () {
+  try {
+    var t = localStorage.getItem('flask-chat-theme');
+    if (t !== 'light' && t !== 'dark') {
+      t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+    }
+    document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {
+    document.documentElement.setAttribute('data-theme', 'dark');
+  }
+})();
+</script>
 </head>
 <body>
 <div class="app">
@@ -736,8 +843,17 @@ button { cursor: pointer; border: 0; background: none; }
     <div class="head-text">
       <h1>API 聊天</h1>
       <span class="badge" id="modelBadge">deepseek-chat</span>
-      <span class="ver">v1.2.1</span>
+      <span class="ver">v1.3</span>
     </div>
+    <button class="icon" id="themeBtn" type="button" aria-label="切换白天/黑夜" title="切换白天/黑夜">
+      <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4.2"/>
+        <path d="M12 2.4v2.2M12 19.4v2.2M2.4 12h2.2M19.4 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/>
+      </svg>
+      <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20.6 13.4A8.6 8.6 0 0 1 10.6 3.4a6.9 6.9 0 1 0 10 10Z"/>
+      </svg>
+    </button>
     <button class="icon" id="clearBtn" type="button" aria-label="清空对话" title="清空对话">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/>
@@ -832,6 +948,7 @@ button { cursor: pointer; border: 0; background: none; }
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="veil" id="veil" hidden aria-hidden="true"></div>
 
 <script>
 (function () {
@@ -871,7 +988,8 @@ button { cursor: pointer; border: 0; background: none; }
     apiKey: $('#setApiKey'),
     model: $('#setModel'),
     modelStatus: $('#modelStatus'),
-    system: $('#setSystem')
+    system: $('#setSystem'),
+    veil: $('#veil')
   };
 
   /* ---------------- 存储 ---------------- */
@@ -1515,6 +1633,7 @@ button { cursor: pointer; border: 0; background: none; }
   });
 
   document.getElementById('settingsBtn').addEventListener('click', openSettings);
+  document.getElementById('themeBtn').addEventListener('click', toggleTheme);
   document.getElementById('saveSettings').addEventListener('click', saveSettingsFromForm);
   document.getElementById('cancelSettings').addEventListener('click', closeSettings);
 
@@ -1565,12 +1684,100 @@ button { cursor: pointer; border: 0; background: none; }
     if (e.key === 'Escape' && !els.modal.hidden) closeSettings();
   });
 
+  /* ---------------- 白天 / 黑夜 ---------------- */
+
+  var THEME_KEY = 'flask-chat-theme';
+  var themeBusy = false;
+
+  function reducedMotion() {
+    try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+  }
+
+  function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  }
+
+  function paintTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#000000');
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* 无痕模式下存不了，忽略 */ }
+  }
+
+  function toggleTheme() {
+    if (themeBusy) return;
+    var target = currentTheme() === 'dark' ? 'light' : 'dark';
+
+    if (reducedMotion()) { paintTheme(target); return; }
+
+    themeBusy = true;
+    var btn = document.getElementById('themeBtn');
+    var box = btn.getBoundingClientRect();
+    var x = Math.round(box.left + box.width / 2);
+    var y = Math.round(box.top + box.height / 2);
+    var vw = window.innerWidth || document.documentElement.clientWidth;
+    var vh = window.innerHeight || document.documentElement.clientHeight;
+    // 半径要够盖住离这个点最远的那个角
+    var radius = Math.round(Math.sqrt(Math.pow(Math.max(x, vw - x), 2) + Math.pow(Math.max(y, vh - y), 2)) + 10);
+    var veil = els.veil;
+
+    veil.style.transition = 'none';
+    veil.style.background = target === 'light' ? '#ffffff' : '#000000';
+    veil.style.clipPath = 'circle(0px at ' + x + 'px ' + y + 'px)';
+    veil.style.webkitClipPath = 'circle(0px at ' + x + 'px ' + y + 'px)';
+    veil.style.opacity = '1';
+    veil.hidden = false;
+    void veil.offsetWidth; // 强制回流，让过渡真的从 0 开始
+
+    veil.style.transition = 'clip-path 0.6s cubic-bezier(0.65, 0, 0.35, 1)';
+    veil.style.clipPath = 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)';
+    veil.style.webkitClipPath = 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)';
+
+    var finished = false;
+    function finish() {
+      if (finished) return;
+      finished = true;
+      veil.removeEventListener('transitionend', onEnd);
+      paintTheme(target);                       // 底色盖满时换主题，用户看不到突变
+      veil.style.transition = 'opacity 0.2s ease';
+      veil.style.opacity = '0';                 // 同色淡出，露出新界面
+      setTimeout(function () {
+        veil.hidden = true;
+        veil.style.transition = 'none';
+        veil.style.opacity = '1';
+        veil.style.clipPath = 'circle(0px at 50% 50%)';
+        veil.style.webkitClipPath = 'circle(0px at 50% 50%)';
+        themeBusy = false;
+      }, 230);
+    }
+    function onEnd(e) {
+      if (!finished && (e.propertyName === 'clip-path' || e.propertyName === '-webkit-clip-path')) finish();
+    }
+    veil.addEventListener('transitionend', onEnd);
+    setTimeout(finish, 630); // 兜底：万一没收到 transitionend
+  }
+
   /* ---------------- 启动 ---------------- */
 
   load();
   renderAll();
   updateSendState();
   autoGrow();
+
+  // 顶栏底色的系统同步：首帧主题在 head 里已经定好，这里补一下状态栏颜色
+  (function () {
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', currentTheme() === 'light' ? '#ffffff' : '#000000');
+    var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+    if (mq && mq.addEventListener) {
+      mq.addEventListener('change', function () {
+        var picked = null;
+        try { picked = localStorage.getItem(THEME_KEY); } catch (e) {}
+        if (picked === 'light' || picked === 'dark') return; // 用户手动选过，就不跟随系统
+        paintTheme(mq.matches ? 'light' : 'dark');
+      });
+    }
+  })();
 
   if (!settings.apiKey && !isLocal(settings.baseUrl)) {
     setTimeout(function () {
