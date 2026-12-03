@@ -47,7 +47,7 @@ app.json.ensure_ascii = False
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.3"
+VERSION = "1.3.1"
 
 # ---------------------------------------------------------------------------
 # PWA 配置
@@ -83,7 +83,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v4';
+const CACHE = 'api-chat-v5';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -148,7 +148,6 @@ INDEX_HTML = r"""<!doctype html>
 :root {
   color-scheme: dark;
   --bg: #000000;
-  --veil: #000000;            /* 切换主题时铺开的底色，必须等于目标 --bg */
   --panel: #0c0c11;
   --bar: rgba(0, 0, 0, 0.72);
   --bar-2: rgba(14, 14, 20, 0.94);
@@ -195,7 +194,6 @@ INDEX_HTML = r"""<!doctype html>
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #ffffff;
-  --veil: #ffffff;
   --panel: #ffffff;
   --bar: rgba(255, 255, 255, 0.82);
   --bar-2: rgba(255, 255, 255, 0.97);
@@ -788,18 +786,18 @@ button { cursor: pointer; border: 0; background: none; }
 :root[data-theme="light"] .ico-sun { display: none; }
 :root[data-theme="light"] .ico-moon { display: block; }
 
-/* 切换时从按钮处扩散的圆形色块 */
-.veil {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  pointer-events: none;
-  background: var(--veil);
-  clip-path: circle(0px at 50% 50%);
-  -webkit-clip-path: circle(0px at 50% 50%);
-  opacity: 1;
-  will-change: clip-path, opacity;
-  transition: clip-path 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+/* 主题切换：新旧两帧叠一起，用圆形从按钮处揭新帧，交界处文字当场换色 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) {
+  z-index: 2;
+  /* 首帧先裁成 0，避免动画开始前闪一下整屏新色 */
+  clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+  -webkit-clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
 }
 
 @media (max-width: 639px) {
@@ -843,7 +841,7 @@ button { cursor: pointer; border: 0; background: none; }
     <div class="head-text">
       <h1>API 聊天</h1>
       <span class="badge" id="modelBadge">deepseek-chat</span>
-      <span class="ver">v1.3</span>
+      <span class="ver">v1.3.1</span>
     </div>
     <button class="icon" id="themeBtn" type="button" aria-label="切换白天/黑夜" title="切换白天/黑夜">
       <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -948,7 +946,6 @@ button { cursor: pointer; border: 0; background: none; }
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div class="veil" id="veil" hidden aria-hidden="true"></div>
 
 <script>
 (function () {
@@ -988,8 +985,7 @@ button { cursor: pointer; border: 0; background: none; }
     apiKey: $('#setApiKey'),
     model: $('#setModel'),
     modelStatus: $('#modelStatus'),
-    system: $('#setSystem'),
-    veil: $('#veil')
+    system: $('#setSystem')
   };
 
   /* ---------------- 存储 ---------------- */
@@ -1708,53 +1704,57 @@ button { cursor: pointer; border: 0; background: none; }
     if (themeBusy) return;
     var target = currentTheme() === 'dark' ? 'light' : 'dark';
 
-    if (reducedMotion()) { paintTheme(target); return; }
+    // 老浏览器 / 省电模式：直接换，不做动画，但绝不遮住界面
+    if (!document.startViewTransition || reducedMotion()) {
+      paintTheme(target);
+      return;
+    }
 
-    themeBusy = true;
     var btn = document.getElementById('themeBtn');
     var box = btn.getBoundingClientRect();
     var x = Math.round(box.left + box.width / 2);
     var y = Math.round(box.top + box.height / 2);
-    var vw = window.innerWidth || document.documentElement.clientWidth;
-    var vh = window.innerHeight || document.documentElement.clientHeight;
-    // 半径要够盖住离这个点最远的那个角
-    var radius = Math.round(Math.sqrt(Math.pow(Math.max(x, vw - x), 2) + Math.pow(Math.max(y, vh - y), 2)) + 10);
-    var veil = els.veil;
+    var vw = document.documentElement.clientWidth;
+    var vh = document.documentElement.clientHeight;
+    var radius = Math.round(Math.sqrt(Math.pow(Math.max(x, vw - x), 2) + Math.pow(Math.max(y, vh - y), 2)) + 8);
 
-    veil.style.transition = 'none';
-    veil.style.background = target === 'light' ? '#ffffff' : '#000000';
-    veil.style.clipPath = 'circle(0px at ' + x + 'px ' + y + 'px)';
-    veil.style.webkitClipPath = 'circle(0px at ' + x + 'px ' + y + 'px)';
-    veil.style.opacity = '1';
-    veil.hidden = false;
-    void veil.offsetWidth; // 强制回流，让过渡真的从 0 开始
+    // 先记下圆心，给 CSS 里的初始 0 半径用
+    document.documentElement.style.setProperty('--vt-x', x + 'px');
+    document.documentElement.style.setProperty('--vt-y', y + 'px');
 
-    veil.style.transition = 'clip-path 0.6s cubic-bezier(0.65, 0, 0.35, 1)';
-    veil.style.clipPath = 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)';
-    veil.style.webkitClipPath = 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)';
-
-    var finished = false;
-    function finish() {
-      if (finished) return;
-      finished = true;
-      veil.removeEventListener('transitionend', onEnd);
-      paintTheme(target);                       // 底色盖满时换主题，用户看不到突变
-      veil.style.transition = 'opacity 0.2s ease';
-      veil.style.opacity = '0';                 // 同色淡出，露出新界面
-      setTimeout(function () {
-        veil.hidden = true;
-        veil.style.transition = 'none';
-        veil.style.opacity = '1';
-        veil.style.clipPath = 'circle(0px at 50% 50%)';
-        veil.style.webkitClipPath = 'circle(0px at 50% 50%)';
-        themeBusy = false;
-      }, 230);
+    themeBusy = true;
+    var vt;
+    try {
+      vt = document.startViewTransition(function () { paintTheme(target); });
+    } catch (e) {
+      paintTheme(target);
+      themeBusy = false;
+      return;
     }
-    function onEnd(e) {
-      if (!finished && (e.propertyName === 'clip-path' || e.propertyName === '-webkit-clip-path')) finish();
-    }
-    veil.addEventListener('transitionend', onEnd);
-    setTimeout(finish, 630); // 兜底：万一没收到 transitionend
+
+    vt.ready.then(function () {
+      try {
+        document.documentElement.animate(
+          {
+            clipPath: [
+              'circle(0px at ' + x + 'px ' + y + 'px)',
+              'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'
+            ]
+          },
+          {
+            duration: 720,
+            easing: 'cubic-bezier(0.65, 0, 0.35, 1)',
+            pseudoElement: '::view-transition-new(root)'
+          }
+        );
+      } catch (e) { /* 动不了就算了，new 帧已经在 0 半径上，直接就切完了 */ }
+    }).catch(function () {});
+
+    vt.finished.then(function () {
+      themeBusy = false;
+    }).catch(function () {
+      themeBusy = false;
+    });
   }
 
   /* ---------------- 启动 ---------------- */
