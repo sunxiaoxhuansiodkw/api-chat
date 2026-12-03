@@ -85,7 +85,7 @@ def _clean_content(content, allow_image):
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.5"
+VERSION = "1.6"
 
 # ---------------------------------------------------------------------------
 # PWA 配置
@@ -121,7 +121,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v7';
+const CACHE = 'api-chat-v8';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -2400,6 +2400,7 @@ button { cursor: pointer; border: 0; background: none; }
   }
 
   function toggleTheme() {
+    // 动画期间锁死：双击会把上一段动画打断，结果就是"圆扩散了但没变色"
     if (themeBusy) return;
     var target = currentTheme() === 'dark' ? 'light' : 'dark';
 
@@ -2422,18 +2423,39 @@ button { cursor: pointer; border: 0; background: none; }
     document.documentElement.style.setProperty('--vt-y', y + 'px');
 
     themeBusy = true;
+    var finished_one = false;
+    var fallback = null;
+
+    function finish() {
+      if (finished_one) return;
+      finished_one = true;
+      if (fallback) { clearTimeout(fallback); fallback = null; }
+      themeBusy = false;
+      // 兜底：动画被跳过或没生效时，主题也必须真的换过去
+      if (currentTheme() !== target) paintTheme(target);
+    }
+
     var vt;
     try {
-      vt = document.startViewTransition(function () { paintTheme(target); });
+      vt = document.startViewTransition(function () {
+        paintTheme(target);
+        // 强制刷一次样式，保证新快照里已经是新配色
+        void document.documentElement.offsetHeight;
+      });
     } catch (e) {
       paintTheme(target);
       themeBusy = false;
       return;
     }
 
+    // 固定锁 820ms（动画 720ms），不依赖任何 promise：
+    // VT 的内置动画被我们设成 none，finished 会立刻 resolve，锁早了就会被双击打断
+    fallback = setTimeout(finish, 820);
+
     vt.ready.then(function () {
+      var anim;
       try {
-        document.documentElement.animate(
+        anim = document.documentElement.animate(
           {
             clipPath: [
               'circle(0px at ' + x + 'px ' + y + 'px)',
@@ -2446,14 +2468,10 @@ button { cursor: pointer; border: 0; background: none; }
             pseudoElement: '::view-transition-new(root)'
           }
         );
-      } catch (e) { /* 动不了就算了，new 帧已经在 0 半径上，直接就切完了 */ }
-    }).catch(function () {});
-
-    vt.finished.then(function () {
-      themeBusy = false;
-    }).catch(function () {
-      themeBusy = false;
-    });
+      } catch (e) { finish(); return; }
+      // 结束时机交给上面的定时器，这里不等动画自己的 promise
+      if (!anim) { finish(); }
+    }).catch(function () { /* ready 失败：动画没起来的，等定时器兜底换色 */ });
   }
 
   /* ---------------- 启动 ---------------- */
