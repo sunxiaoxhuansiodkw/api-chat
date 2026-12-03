@@ -47,7 +47,7 @@ app.json.ensure_ascii = False
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.3.1"
+VERSION = "1.4"
 
 # ---------------------------------------------------------------------------
 # PWA 配置
@@ -83,7 +83,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v5';
+const CACHE = 'api-chat-v6';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -800,6 +800,70 @@ button { cursor: pointer; border: 0; background: none; }
   -webkit-clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
 }
 
+/* ---------- v1.4：多会话 / 重新生成 / 编辑重发 ---------- */
+.msg-acts { display: flex; gap: 12px; margin-top: 7px; }
+.msg.user .msg-acts { justify-content: flex-end; }
+.msg-acts button {
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  opacity: 0.75;
+}
+.msg-acts button:hover { color: var(--accent-ink); opacity: 1; }
+.msg.user { flex-wrap: wrap; }
+.msg.user .msg-acts.under { width: 100%; justify-content: flex-end; margin-top: 2px; margin-bottom: 0; }
+
+.editbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 760px;
+  margin: 0 auto 6px;
+  padding: 7px 12px;
+  border: 1px solid rgba(77, 107, 254, 0.35);
+  border-radius: 10px;
+  background: rgba(77, 107, 254, 0.09);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.editbar button { color: var(--accent-ink); font-size: 11.5px; white-space: nowrap; }
+
+.cv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 46vh;
+  overflow-y: auto;
+  margin: 10px 0 4px;
+  padding-right: 2px;
+}
+.cv {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--ov-1);
+}
+.cv.on { border-color: rgba(77, 107, 254, 0.5); background: rgba(77, 107, 254, 0.09); }
+.cv-main { flex: 1; min-width: 0; padding: 2px 0; text-align: left; }
+.cv-t { display: block; font-size: 13.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-m { display: block; margin-top: 2px; color: var(--dim); font-size: 10.5px; font-family: var(--mono); }
+.cv-btn {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+}
+.cv-btn:hover { background: var(--ov-2); color: var(--text); }
+
 @media (max-width: 639px) {
   /* iOS 上输入框小于 16px 会在聚焦时自动放大页面 */
   #input, .field input, .field textarea { font-size: 16px; }
@@ -841,7 +905,7 @@ button { cursor: pointer; border: 0; background: none; }
     <div class="head-text">
       <h1>API 聊天</h1>
       <span class="badge" id="modelBadge">deepseek-chat</span>
-      <span class="ver">v1.3.1</span>
+      <span class="ver">v1.4</span>
     </div>
     <button class="icon" id="themeBtn" type="button" aria-label="切换白天/黑夜" title="切换白天/黑夜">
       <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -852,9 +916,9 @@ button { cursor: pointer; border: 0; background: none; }
         <path d="M20.6 13.4A8.6 8.6 0 0 1 10.6 3.4a6.9 6.9 0 1 0 10 10Z"/>
       </svg>
     </button>
-    <button class="icon" id="clearBtn" type="button" aria-label="清空对话" title="清空对话">
+    <button class="icon" id="convosBtn" type="button" aria-label="对话列表" title="对话列表">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/>
+        <path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>
       </svg>
     </button>
     <button class="icon" id="settingsBtn" type="button" aria-label="设置" title="设置">
@@ -880,6 +944,10 @@ button { cursor: pointer; border: 0; background: none; }
   </div>
 
   <footer class="composer-wrap">
+    <div class="editbar" id="editBar" hidden>
+      <span>正在编辑历史消息，发送后会替换它后面全部内容</span>
+      <button type="button" id="editCancel">取消</button>
+    </div>
     <div class="composer">
       <textarea id="input" rows="1" placeholder="说点什么…" enterkeyhint="send" aria-label="输入消息"></textarea>
       <button class="send" id="sendBtn" type="button" aria-label="发送">
@@ -947,12 +1015,26 @@ button { cursor: pointer; border: 0; background: none; }
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<div class="modal" id="convosModal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="convosTitle">
+    <h2 id="convosTitle">对话</h2>
+    <p class="sub">点一条切换，右边的笔改名字、叉删掉</p>
+    <div class="cv-list" id="cvList"></div>
+    <div class="sheet-foot">
+      <button class="btn" id="closeConvos" type="button">关闭</button>
+      <button class="btn primary" id="newConvoBtn" type="button">新建对话</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (function () {
   'use strict';
 
   var SETTINGS_KEY = 'flask-chat-settings';
   var HISTORY_KEY = 'flask-chat-history';
+  var CONVOS_KEY = 'flask-chat-convos';
+  var CUR_KEY = 'flask-chat-current';
   var DEFAULTS = {
     baseUrl: 'https://api.deepseek.com',
     apiKey: '',
@@ -962,7 +1044,10 @@ button { cursor: pointer; border: 0; background: none; }
   };
 
   var settings = Object.assign({}, DEFAULTS);
+  var convos = [];
+  var currentId = '';
   var messages = [];
+  var editingIndex = -1;
   var streaming = false;
   var controller = null;
   var paintRaf = 0;
@@ -985,12 +1070,16 @@ button { cursor: pointer; border: 0; background: none; }
     apiKey: $('#setApiKey'),
     model: $('#setModel'),
     modelStatus: $('#modelStatus'),
-    system: $('#setSystem')
+    system: $('#setSystem'),
+    convosModal: $('#convosModal'),
+    cvList: $('#cvList'),
+    editBar: $('#editBar')
   };
 
   /* ---------------- 存储 ---------------- */
 
   function load() {
+    // 设置
     try {
       var saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
@@ -1006,13 +1095,66 @@ button { cursor: pointer; border: 0; background: none; }
           model: settings.model || ''
         };
       }
-      var history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-      if (Array.isArray(history)) {
-        messages = history.filter(function (m) {
-          return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string';
-        });
-      }
     } catch (err) { /* 本地数据坏了就当第一次用 */ }
+
+    // 对话列表
+    convos = [];
+    var hadConvos = false;
+    try {
+      var cs = JSON.parse(localStorage.getItem(CONVOS_KEY) || 'null');
+      if (Array.isArray(cs)) {
+        hadConvos = cs.length > 0;
+        convos = cs.filter(function (c) {
+          return c && typeof c.id === 'string';
+        }).map(function (c) {
+          return {
+            id: c.id,
+            title: typeof c.title === 'string' ? c.title : '',
+            createdAt: c.createdAt || Date.now(),
+            updatedAt: c.updatedAt || c.createdAt || Date.now(),
+            messages: (Array.isArray(c.messages) ? c.messages : []).filter(function (m) {
+              return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string';
+            }).map(function (m) {
+              return {
+                role: m.role,
+                content: m.content,
+                reasoning: m.reasoning || '',
+                error: m.error || '',
+                stopped: !!m.stopped
+              };
+            })
+          };
+        });
+        if (convos.length > 1) {
+          convos.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+        }
+      }
+    } catch (err) { convos = []; }
+
+    // 老版本（1.0~1.3）只有一个会话，把那份历史搬进来
+    if (!convos.length) {
+      var oldMsgs = [];
+      try {
+        var h = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+        if (Array.isArray(h)) {
+          oldMsgs = h.filter(function (m) {
+            return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string';
+          }).map(function (m) {
+            return { role: m.role, content: m.content, reasoning: m.reasoning || '', error: m.error || '', stopped: !!m.stopped };
+          });
+        }
+      } catch (err) { oldMsgs = []; }
+      convos = [mkConv(oldMsgs)];
+    }
+
+    var savedCur = null;
+    try { savedCur = localStorage.getItem(CUR_KEY); } catch (err) { savedCur = null; }
+    currentId = savedCur || '';
+    if (!convos.some(function (c) { return c.id === currentId; })) currentId = convos[0].id;
+    messages = curConv().messages;
+
+    // 第一次跑 v1.4（或是从单会话升上来的）：把结构落盘，顺手清掉老键
+    if (!hadConvos) persist();
   }
 
   /* ---------------- 厂商记忆 ---------------- */
@@ -1052,20 +1194,254 @@ button { cursor: pointer; border: 0; background: none; }
 
   function persist() {
     try {
-      var clean = messages.slice(-120).map(function (m) {
+      if (messages.length > 120) setMessages(messages.slice(-120));
+
+      var cur = curConv();
+      if (cur) {
+        cur.messages = messages;
+        cur.updatedAt = Date.now();
+        if (!cur.title) {
+          var first = null;
+          for (var i = 0; i < messages.length; i++) {
+            if (messages[i].role === 'user' && messages[i].content) { first = messages[i]; break; }
+          }
+          if (first) cur.title = first.content.replace(/\s+/g, ' ').slice(0, 24);
+        }
+      }
+
+      // 太多就扔掉最旧的，当前这条一定留着
+      if (convos.length > 40) {
+        var keep = convos.slice().sort(function (a, b) { return b.updatedAt - a.updatedAt; }).slice(0, 40);
+        if (cur && !keep.some(function (c) { return c.id === cur.id; })) keep[keep.length - 1] = cur;
+        convos = keep;
+      }
+
+      var slim = convos.map(function (c) {
         return {
-          role: m.role,
-          content: m.content,
-          reasoning: m.reasoning || '',
-          error: m.error || ''
+          id: c.id,
+          title: c.title || '',
+          createdAt: c.createdAt,
+          updatedAt: c.updatedAt,
+          messages: c.messages.map(function (m) {
+            return {
+              role: m.role,
+              content: m.content || '',
+              reasoning: m.reasoning || '',
+              error: m.error || '',
+              stopped: m.stopped || false
+            };
+          })
         };
       });
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(clean));
+
+      localStorage.setItem(CONVOS_KEY, JSON.stringify(slim));
+      localStorage.setItem(CUR_KEY, currentId);
+      try { localStorage.removeItem(HISTORY_KEY); } catch (e) { /* 老键留着也没用 */ }
     } catch (err) { /* 配额满了就放弃 */ }
   }
 
   function isLocal(url) {
     return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(String(url || ''));
+  }
+
+  /* ---------------- 多会话 ---------------- */
+
+  function mkConv(msgs) {
+    return {
+      id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      title: '',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      messages: msgs || []
+    };
+  }
+
+  function curConv() {
+    for (var i = 0; i < convos.length; i++) {
+      if (convos[i].id === currentId) return convos[i];
+    }
+    return convos[0] || null;
+  }
+
+  /* 换对话时 messages 指向另一个数组，必须同时更新当前会话里的引用 */
+  function setMessages(list) {
+    messages = list;
+    var cur = curConv();
+    if (cur) cur.messages = list;
+  }
+
+  function chatCount(c) {
+    var n = 0;
+    for (var i = 0; i < c.messages.length; i++) if (c.messages[i].content) n++;
+    return n;
+  }
+
+  function whenText(ts) {
+    var diff = Math.max(0, Date.now() - (ts || Date.now()));
+    var m = Math.floor(diff / 60000);
+    if (m < 1) return '刚刚';
+    if (m < 60) return m + ' 分钟前';
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + ' 小时前';
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  }
+
+  function renderConvos() {
+    els.cvList.innerHTML = '';
+    var sorted = convos.slice().sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+
+    sorted.forEach(function (c) {
+      var row = document.createElement('div');
+      row.className = 'cv' + (c.id === currentId ? ' on' : '');
+
+      var main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'cv-main';
+      var t = document.createElement('span');
+      t.className = 'cv-t';
+      t.textContent = c.title || '新对话';
+      var meta = document.createElement('span');
+      meta.className = 'cv-m';
+      meta.textContent = chatCount(c) + ' 条 · ' + whenText(c.updatedAt);
+      main.appendChild(t);
+      main.appendChild(meta);
+      main.addEventListener('click', function () { switchConvo(c.id); });
+      row.appendChild(main);
+
+      var ren = document.createElement('button');
+      ren.type = 'button';
+      ren.className = 'cv-btn';
+      ren.title = '改名字';
+      ren.textContent = '✎';
+      ren.addEventListener('click', function () { renameConvo(c.id); });
+      row.appendChild(ren);
+
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'cv-btn';
+      del.title = '删掉';
+      del.textContent = '×';
+      del.addEventListener('click', function () { deleteConvo(c.id); });
+      row.appendChild(del);
+
+      els.cvList.appendChild(row);
+    });
+  }
+
+  function openConvos() {
+    renderConvos();
+    els.convosModal.hidden = false;
+  }
+
+  function closeConvos() {
+    els.convosModal.hidden = true;
+  }
+
+  function switchConvo(id) {
+    if (streaming) { toast('等这条回完再切'); return; }
+    if (id === currentId) { closeConvos(); return; }
+    cancelEdit();
+    currentId = id;
+    setMessages(curConv().messages);
+    renderAll();
+    persist();
+    closeConvos();
+    scrollBottom(true);
+  }
+
+  function renameConvo(id) {
+    var c = null;
+    for (var i = 0; i < convos.length; i++) if (convos[i].id === id) c = convos[i];
+    if (!c) return;
+    var name = prompt('给这段对话起个名字', c.title || '');
+    if (name === null) return;
+    c.title = String(name).trim().slice(0, 40);
+    persist();
+    renderConvos();
+  }
+
+  function deleteConvo(id) {
+    var c = null;
+    for (var i = 0; i < convos.length; i++) if (convos[i].id === id) c = convos[i];
+    if (!c) return;
+    if (streaming) { toast('等这条回完再删'); return; }
+    if (!confirm('删掉这段对话？删了就找不回来')) return;
+    convos = convos.filter(function (x) { return x.id !== id; });
+    if (!convos.length) convos = [mkConv([])];
+    if (currentId === id) {
+      currentId = convos[0].id;
+      setMessages(convos[0].messages);
+      renderAll();
+    }
+    persist();
+    renderConvos();
+  }
+
+  /* ---------------- 消息操作：重新生成 / 编辑重发 / 复制 ---------------- */
+
+  function lastUserIndex() {
+    for (var i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') return i;
+    }
+    return -1;
+  }
+
+  function startEdit(i) {
+    if (streaming) { toast('等这条回完再改'); return; }
+    if (!messages[i] || messages[i].role !== 'user') return;
+    editingIndex = i;
+    els.input.value = messages[i].content;
+    autoGrow();
+    updateSendState();
+    els.editBar.hidden = false;
+    els.input.focus();
+    try { els.input.setSelectionRange(els.input.value.length, els.input.value.length); } catch (e) {}
+  }
+
+  function cancelEdit(keepText) {
+    editingIndex = -1;
+    if (els.editBar) els.editBar.hidden = true;
+    if (!keepText) {
+      els.input.value = '';
+      autoGrow();
+      updateSendState();
+    }
+  }
+
+  function regenerate() {
+    if (streaming) return;
+    if (!settings.model) { openSettings(); toast('先填一下模型名'); return; }
+    if (!settings.apiKey && !isLocal(settings.baseUrl)) { openSettings(); toast('先填一下 API Key'); return; }
+    cancelEdit(true);
+
+    while (messages.length && messages[messages.length - 1].role === 'assistant') messages.pop();
+    if (!messages.length) return;
+
+    var asst = { role: 'assistant', content: '', reasoning: '', pending: true };
+    messages.push(asst);
+    renderAll();
+    persist();
+    live = bindLive();
+    scrollBottom(true);
+    updateSendState();
+    runStream(asst);
+  }
+
+  function copyText(text, okText) {
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast(okText || '已复制'); })
+        .catch(function () { toast('复制失败，长按选择吧'); });
+    } else {
+      toast('这个浏览器不支持自动复制');
+    }
+  }
+
+  function onMsgAction(act, i) {
+    if (act === 'edit') startEdit(i);
+    else if (act === 'regen') regenerate();
+    else if (act === 'copy') copyText(messages[i] && messages[i].content, '已复制这条回复');
   }
 
   /* ---------------- Markdown ---------------- */
@@ -1201,7 +1577,7 @@ button { cursor: pointer; border: 0; background: none; }
 
   /* ---------------- 渲染 ---------------- */
 
-  function renderMsg(m) {
+  function renderMsg(m, i) {
     var wrap = document.createElement('div');
     wrap.className = 'msg ' + m.role;
 
@@ -1256,6 +1632,30 @@ button { cursor: pointer; border: 0; background: none; }
     }
 
     wrap.appendChild(bubble);
+
+    // 小按钮行：用户那条放到气泡外面，免得跟消息内容混在一起
+    var acts = [];
+    if (m.role === 'assistant') {
+      if (!m.pending && i === messages.length - 1) acts.push({ act: 'regen', text: '重新生成' });
+      if (m.content) acts.push({ act: 'copy', text: '复制' });
+    } else if (i === lastUserIndex() && !m.pending) {
+      acts.push({ act: 'edit', text: '编辑' });
+    }
+
+    if (acts.length) {
+      var row = document.createElement('div');
+      row.className = 'msg-acts' + (m.role === 'user' ? ' under' : '');
+      acts.forEach(function (a) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = a.text;
+        btn.addEventListener('click', function () { onMsgAction(a.act, i); });
+        row.appendChild(btn);
+      });
+      if (m.role === 'user') wrap.appendChild(row);
+      else bubble.appendChild(row);
+    }
+
     return wrap;
   }
 
@@ -1263,7 +1663,7 @@ button { cursor: pointer; border: 0; background: none; }
     els.messages.innerHTML = '';
     els.empty.hidden = messages.length > 0;
     for (var i = 0; i < messages.length; i++) {
-      els.messages.appendChild(renderMsg(messages[i]));
+      els.messages.appendChild(renderMsg(messages[i], i));
     }
     els.badge.textContent = settings.model || '未设置';
   }
@@ -1303,7 +1703,7 @@ button { cursor: pointer; border: 0; background: none; }
       }
     }
 
-    live.md.innerHTML = (a.content ? markdown(a.content) : '') + '<span class="caret"></span>';
+    live.md.innerHTML = (a.content ? markdown(a.content) : '') + (a.pending ? '<span class="caret"></span>' : '');
     if (nearBottom) els.messages.scrollTop = els.messages.scrollHeight;
   }
 
@@ -1444,6 +1844,14 @@ button { cursor: pointer; border: 0; background: none; }
       openSettings();
       toast('先填一下 API Key');
       return;
+    }
+
+    // 编辑重发：砍掉这条消息之后的所有内容
+    if (editingIndex >= 0) {
+      var cut = Math.max(0, Math.min(editingIndex, messages.length));
+      setMessages(messages.slice(0, cut));
+      editingIndex = -1;
+      if (els.editBar) els.editBar.hidden = true;
     }
 
     messages.push({ role: 'user', content: content });
@@ -1619,13 +2027,28 @@ button { cursor: pointer; border: 0; background: none; }
     nearBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 80;
   });
 
-  document.getElementById('clearBtn').addEventListener('click', function () {
-    if (streaming) { toast('等这条回完再清空吧'); return; }
-    if (!messages.length) return;
-    if (!confirm('清空当前对话？')) return;
-    messages = [];
-    persist();
+  document.getElementById('convosBtn').addEventListener('click', openConvos);
+  document.getElementById('closeConvos').addEventListener('click', closeConvos);
+  document.getElementById('editCancel').addEventListener('click', function () { cancelEdit(); });
+
+  document.getElementById('newConvoBtn').addEventListener('click', function () {
+    if (streaming) { toast('等这条回完再新建'); return; }
+    var cur = curConv();
+    if (cur && !cur.messages.length) { closeConvos(); setTimeout(function () { els.input.focus(); }, 80); return; }
+    var c = mkConv([]);
+    convos.unshift(c);
+    currentId = c.id;
+    setMessages(c.messages);
+    cancelEdit();
     renderAll();
+    persist();
+    renderConvos();
+    closeConvos();
+    setTimeout(function () { els.input.focus(); }, 80);
+  });
+
+  els.convosModal.addEventListener('click', function (e) {
+    if (e.target === els.convosModal) closeConvos();
   });
 
   document.getElementById('settingsBtn').addEventListener('click', openSettings);
@@ -1677,7 +2100,9 @@ button { cursor: pointer; border: 0; background: none; }
   });
 
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && !els.modal.hidden) closeSettings();
+    if (e.key !== 'Escape') return;
+    if (!els.convosModal.hidden) { closeConvos(); return; }
+    if (!els.modal.hidden) closeSettings();
   });
 
   /* ---------------- 白天 / 黑夜 ---------------- */
