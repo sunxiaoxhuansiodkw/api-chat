@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-API 聊天 · Flask + PWA 单文件版（v1.2.1）
+API 聊天 · Flask + PWA 单文件版（v1.7）
 =================================
 
 一个可以直接「添加到主屏幕」的聊天应用：聊天界面、PWA 清单、Service Worker
@@ -9,9 +9,12 @@ API 聊天 · Flask + PWA 单文件版（v1.2.1）
 
 版本
 ----
-v1.2.1（当前）：修缓存——首页 no-store、Service Worker 换缓存名并清旧缓存
-v1.2：每个厂商独立记 Key 和模型、切换自动恢复上次配置
-v1.1：多厂商切换、一键拉取模型列表、DeepSeek 风格界面、思考过程展示
+v1.7（当前）：/api/* 要带 X-Auth-Token；接口地址做 SSRF 过滤；上游超时 120s
+v1.6：修主题切换，连点不再打断圆形揭示
+v1.5：图片附件
+v1.4：多会话、重新生成、编辑重发
+v1.3：白天/黑夜主题
+v1.2：多厂商 + 按厂商记忆
 v1.0：单厂商、手填模型名
 
 功能
@@ -37,7 +40,12 @@ v1.0：单厂商、手填模型名
 import base64
 import json
 import os
+import hmac
+import ipaddress
+import secrets
+import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from flask import Flask, Response, jsonify, request, stream_with_context
@@ -85,7 +93,66 @@ def _clean_content(content, allow_image):
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.6"
+VERSION = "1.7"
+
+# ---------------------------------------------------------------------------
+# 访问口令：/api/* 必须带 X-Auth-Token，否则谁都能拿它当免费代理
+# ---------------------------------------------------------------------------
+
+TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".chat_token")
+AUTH_HEADER = "X-Auth-Token"
+
+
+def _load_token():
+    env_token = str(os.environ.get("CHAT_TOKEN") or "").strip()
+    if env_token:
+        return env_token, "环境变量 CHAT_TOKEN"
+    try:
+        with open(TOKEN_FILE, "r", encoding="utf-8") as fh:
+            saved = fh.read().strip()
+        if saved:
+            return saved, TOKEN_FILE
+    except OSError:
+        pass
+    new_token = "".join(secrets.choice("23456789abcdefghjkmnpqrstuvwxyz") for _ in range(10))
+    try:
+        with open(TOKEN_FILE, "w", encoding="utf-8") as fh:
+            fh.write(new_token)
+        os.chmod(TOKEN_FILE, 0o600)
+    except OSError:
+        pass
+    return new_token, TOKEN_FILE
+
+
+ACCESS_TOKEN, TOKEN_SOURCE = _load_token()
+
+# urllib 的 timeout 是单个数字（不是 requests 的 (connect, read) 元组），
+# 它是 socket 级超时：连不上 120 秒就放弃，流式中途卡 120 秒也会断
+UPSTREAM_TIMEOUT = float(os.environ.get("UPSTREAM_TIMEOUT", "120"))
+
+# Ollama 这种跑在本机的，允许直连
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _token_ok():
+    got = str(request.headers.get(AUTH_HEADER) or "")
+    if not got:
+        return False
+    return hmac.compare_digest(got, ACCESS_TOKEN)
+
+
+@app.before_request
+def _guard_api():
+    if request.method == "POST" and request.path in ("/api/chat", "/api/models"):
+        if not _token_ok():
+            return (
+                jsonify(
+                    error="访问口令不对。口令在服务器启动时打印，也保存在 app.py 同目录的 .chat_token 里"
+                ),
+                401,
+            )
+    return None
+
 
 # ---------------------------------------------------------------------------
 # PWA 配置
@@ -121,7 +188,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v8';
+const CACHE = 'api-chat-v9';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -1096,6 +1163,12 @@ button { cursor: pointer; border: 0; background: none; }
     </label>
 
     <label class="field">
+      <span>访问口令</span>
+      <input id="setToken" type="text" placeholder="服务器启动时打印的那串" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <div class="model-status">服务器第一次启动会生成一串口令并打印在终端；填一次就记住</div>
+    </label>
+
+    <label class="field">
       <span>模型</span>
       <div class="row">
         <input id="setModel" list="modelList" placeholder="deepseek-chat" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -1146,6 +1219,7 @@ button { cursor: pointer; border: 0; background: none; }
     apiKey: '',
     model: 'deepseek-chat',
     systemPrompt: '',
+    accessToken: '',
     byProvider: {}
   };
 
@@ -1178,6 +1252,7 @@ button { cursor: pointer; border: 0; background: none; }
     model: $('#setModel'),
     modelStatus: $('#modelStatus'),
     system: $('#setSystem'),
+    accessToken: $('#setToken'),
     attachBtn: $('#attachBtn'),
     attachStrip: $('#attachStrip'),
     fileInput: $('#fileInput'),
@@ -1993,7 +2068,7 @@ button { cursor: pointer; border: 0; background: none; }
     try {
       var res = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
           baseUrl: settings.baseUrl,
           apiKey: settings.apiKey,
@@ -2004,6 +2079,10 @@ button { cursor: pointer; border: 0; background: none; }
         signal: controller.signal
       });
 
+      if (res.status === 401) {
+        openSettings();
+        throw new Error('访问口令不对，去设置里填一下');
+      }
       if (!res.ok) {
         var msg = '请求失败（HTTP ' + res.status + '）';
         try {
@@ -2123,6 +2202,13 @@ button { cursor: pointer; border: 0; background: none; }
     runStream(asst);
   }
 
+  function authHeaders() {
+    var h = { 'Content-Type': 'application/json' };
+    var t = String(settings.accessToken || '').trim();
+    if (t) h['X-Auth-Token'] = t;
+    return h;
+  }
+
   /* ---------------- 设置 ---------------- */
 
   function openSettings() {
@@ -2131,6 +2217,7 @@ button { cursor: pointer; border: 0; background: none; }
     els.apiKey.value = (rec && rec.key) || settings.apiKey;
     els.model.value = (rec && rec.model) || settings.model;
     els.system.value = settings.systemPrompt;
+    els.accessToken.value = settings.accessToken || '';
     els.modelStatus.textContent = rec ? '这个厂商已存过 Key' : '';
     document.getElementById('modelList').innerHTML = '';
     var all = document.querySelectorAll('#presets button');
@@ -2168,6 +2255,7 @@ button { cursor: pointer; border: 0; background: none; }
       apiKey: key,
       model: model,
       systemPrompt: els.system.value.trim(),
+      accessToken: els.accessToken.value.trim(),
       byProvider: settings.byProvider
     };
 
@@ -2220,7 +2308,7 @@ button { cursor: pointer; border: 0; background: none; }
 
     fetch('/api/models', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ baseUrl: baseUrl, apiKey: els.apiKey.value.trim() })
     })
       .then(function (res) {
@@ -2228,6 +2316,7 @@ button { cursor: pointer; border: 0; background: none; }
       })
       .then(function (r) {
         var data = r.data || {};
+        if (data.error && /口令/.test(data.error)) openSettings();
         if (!r.ok || data.error) throw new Error(data.error || ('HTTP ' + r.status));
         var ids = data.models || [];
         if (!ids.length) throw new Error('这个接口没有返回模型列表');
@@ -2518,13 +2607,39 @@ button { cursor: pointer; border: 0; background: none; }
 # ---------------------------------------------------------------------------
 
 
+def _assert_safe_url(url):
+    """拒绝指向内网 / 本机其他端口 / 保留地址的地址（SSRF 过滤）。"""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        raise ValueError("接口地址只支持 http / https")
+    host = parts.hostname or ""
+    if not host:
+        raise ValueError("接口地址里没有主机名")
+    if host.lower() in LOCAL_HOSTS:
+        return  # 本机 Ollama 之类，放行
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        raise ValueError("解析不了这个域名：%s" % host)
+    for info in infos:
+        addr = str(info[4][0])
+        try:
+            ip = ipaddress.ip_address(addr)
+        except ValueError:
+            continue
+        if not ip.is_global:
+            raise ValueError("这个地址指向内网或保留网段（%s），已拒绝" % addr)
+
+
 def _normalize_base(raw):
     base = str(raw or "").strip()
     if not base:
         raise ValueError("接口地址不能为空")
     if not base.startswith(("http://", "https://")):
         base = "https://" + base
-    return base.rstrip("/")
+    base = base.rstrip("/")
+    _assert_safe_url(base)
+    return base
 
 
 def _chat_url(base):
@@ -2751,7 +2866,7 @@ def api_chat():
         yield ": connected\n\n"
 
         try:
-            upstream = urllib.request.urlopen(req, timeout=600)
+            upstream = urllib.request.urlopen(req, timeout=UPSTREAM_TIMEOUT)
         except urllib.error.HTTPError as exc:
             raw = exc.read().decode("utf-8", "replace")
             yield _sse({"type": "error", "status": exc.code, "message": _error_message(raw, exc.code)})
@@ -2852,6 +2967,8 @@ def api_chat():
 
 if __name__ == "__main__":
     print("\n  API 聊天 v%s（Flask + PWA）" % VERSION)
+    print("  访问口令：%s" % ACCESS_TOKEN)
+    print("  （来源：%s；改它就直接改这个值或设 CHAT_TOKEN）" % TOKEN_SOURCE)
     print("  本机访问: http://127.0.0.1:%d" % PORT)
     if HOST == "0.0.0.0":
         print("  局域网访问: http://<本机局域网 IP>:%d" % PORT)
