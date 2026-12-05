@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-API 聊天 · Flask + PWA 单文件版（v1.7）
+API 聊天 · Flask + PWA 单文件版（v1.8）
 =================================
 
 一个可以直接「添加到主屏幕」的聊天应用：聊天界面、PWA 清单、Service Worker
@@ -9,7 +9,8 @@ API 聊天 · Flask + PWA 单文件版（v1.7）
 
 版本
 ----
-v1.7（当前）：/api/* 要带 X-Auth-Token；接口地址做 SSRF 过滤；上游超时 120s
+v1.8（当前）：联网搜索，可接博查 / Tavily / 自建 SearXNG，结果作为资料注入并列出出处
+v1.7：/api/* 要带 X-Auth-Token；接口地址做 SSRF 过滤；上游超时 120s
 v1.6：修主题切换，连点不再打断圆形揭示
 v1.5：图片附件
 v1.4：多会话、重新生成、编辑重发
@@ -93,7 +94,7 @@ def _clean_content(content, allow_image):
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.7"
+VERSION = "1.8"
 
 # ---------------------------------------------------------------------------
 # 访问口令：/api/* 必须带 X-Auth-Token，否则谁都能拿它当免费代理
@@ -143,7 +144,7 @@ def _token_ok():
 
 @app.before_request
 def _guard_api():
-    if request.method == "POST" and request.path in ("/api/chat", "/api/models"):
+    if request.method == "POST" and request.path in ("/api/chat", "/api/models", "/api/search"):
         if not _token_ok():
             return (
                 jsonify(
@@ -188,7 +189,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v9';
+const CACHE = 'api-chat-v10';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -789,6 +790,25 @@ button { cursor: pointer; border: 0; background: none; }
   font-size: 13.5px;
 }
 .field textarea { resize: vertical; min-height: 60px; line-height: 1.55; font-family: var(--font); }
+.field select {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  outline: 0;
+  background: var(--code-bg);
+  color: var(--text);
+  font-size: 13.5px;
+  font-family: var(--font);
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 51%, calc(100% - 11px) 51%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+.field select:focus { border-color: rgba(91, 140, 255, 0.6); }
 .field input:focus, .field textarea:focus { border-color: rgba(91, 140, 255, 0.6); }
 .field input::placeholder, .field textarea::placeholder { color: var(--dim); }
 
@@ -903,6 +923,65 @@ button { cursor: pointer; border: 0; background: none; }
   /* 首帧先裁成 0，避免动画开始前闪一下整屏新色 */
   clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
   -webkit-clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+}
+
+/* ---------- v1.8：联网搜索 ---------- */
+.attach.on {
+  color: var(--accent-ink);
+  background: var(--ov-3);
+}
+.attach.on svg { animation: webPulse 2.4s ease-in-out infinite; }
+@keyframes webPulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+
+.srch-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 2px 0 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.srch-state i {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+  animation: srchBlink 1.1s ease-in-out infinite;
+}
+@keyframes srchBlink { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+
+.sources {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--hair-2);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.sources .src-title {
+  font-size: 11.5px;
+  color: var(--muted);
+  letter-spacing: .02em;
+}
+.sources a {
+  display: flex;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--accent-ink);
+  text-decoration: none;
+  opacity: .9;
+}
+.sources a:hover { text-decoration: underline; }
+.sources a span.n {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sources a em {
+  flex: 1;
+  font-style: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---------- v1.5：图片附件 ---------- */
@@ -1121,6 +1200,12 @@ button { cursor: pointer; border: 0; background: none; }
           <path d="M21.2 12.2 12.6 20.8a5.5 5.5 0 0 1-7.8-7.8l8.7-8.7a3.6 3.6 0 0 1 5.1 5.1l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l8-8"/>
         </svg>
       </button>
+      <button class="attach" id="webBtn" type="button" aria-label="联网搜索" title="联网搜索">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/>
+        </svg>
+      </button>
       <textarea id="input" rows="1" placeholder="说点什么…" enterkeyhint="send" aria-label="输入消息"></textarea>
       <button class="send" id="sendBtn" type="button" aria-label="发送">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1178,6 +1263,21 @@ button { cursor: pointer; border: 0; background: none; }
       <div class="model-status" id="modelStatus"></div>
     </label>
 
+    <div class="field">
+      <span>联网搜索（可选）</span>
+      <div class="row">
+        <select id="setSearchProvider">
+          <option value="">不用</option>
+          <option value="bocha">博查 Bocha</option>
+          <option value="tavily">Tavily</option>
+          <option value="searxng">SearXNG（自建）</option>
+        </select>
+      </div>
+      <input id="setSearchKey" type="password" placeholder="搜索服务的 API Key" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:7px">
+      <input id="setSearchBase" type="url" placeholder="SearXNG 实例地址，如 http://127.0.0.1:8080（其他服务不用填）" autocapitalize="off" autocorrect="off" spellcheck="false" style="margin-top:7px" hidden>
+      <div class="model-status">填好后，输入框左边的地球按钮就会亮；开着它提问会先搜网页</div>
+    </div>
+
     <label class="field">
       <span>系统提示词（可选）</span>
       <textarea id="setSystem" rows="2" placeholder="例如：你是一个说话简短、温柔的朋友。"></textarea>
@@ -1220,6 +1320,10 @@ button { cursor: pointer; border: 0; background: none; }
     model: 'deepseek-chat',
     systemPrompt: '',
     accessToken: '',
+    searchProvider: '',
+    searchKey: '',
+    searchBase: '',
+    webSearch: false,
     byProvider: {}
   };
 
@@ -1253,6 +1357,10 @@ button { cursor: pointer; border: 0; background: none; }
     modelStatus: $('#modelStatus'),
     system: $('#setSystem'),
     accessToken: $('#setToken'),
+    webBtn: $('#webBtn'),
+    searchProvider: $('#setSearchProvider'),
+    searchKey: $('#setSearchKey'),
+    searchBase: $('#setSearchBase'),
     attachBtn: $('#attachBtn'),
     attachStrip: $('#attachStrip'),
     fileInput: $('#fileInput'),
@@ -1308,7 +1416,12 @@ button { cursor: pointer; border: 0; background: none; }
                 }),
                 reasoning: m.reasoning || '',
                 error: m.error || '',
-                stopped: !!m.stopped
+                stopped: !!m.stopped,
+                sources: (Array.isArray(m.sources) ? m.sources : []).filter(function (r) {
+                  return r && typeof r.url === 'string' && r.url.indexOf('http') === 0;
+                }).map(function (r) {
+                  return { title: String(r.title || ''), url: r.url, snippet: String(r.snippet || '') };
+                })
               };
             })
           };
@@ -1418,7 +1531,8 @@ button { cursor: pointer; border: 0; background: none; }
                 images: (m.images || []).slice(),
                 reasoning: m.reasoning || '',
                 error: m.error || '',
-                stopped: m.stopped || false
+                stopped: m.stopped || false,
+                sources: (m.sources || []).slice()
               };
             })
           };
@@ -1939,6 +2053,37 @@ button { cursor: pointer; border: 0; background: none; }
       }
       bubble.appendChild(mdEl);
 
+      if (m.searching) {
+        var st = document.createElement('div');
+        st.className = 'srch-state';
+        st.innerHTML = '<i></i>正在搜索网页…';
+        bubble.appendChild(st);
+      }
+
+      if (m.sources && m.sources.length) {
+        var box = document.createElement('div');
+        box.className = 'sources';
+        var cap = document.createElement('div');
+        cap.className = 'src-title';
+        cap.textContent = '来源 · ' + m.sources.length + ' 条';
+        box.appendChild(cap);
+        m.sources.forEach(function (r, k) {
+          var a = document.createElement('a');
+          a.href = r.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          var n = document.createElement('span');
+          n.className = 'n';
+          n.textContent = (k + 1) + '.';
+          var t = document.createElement('em');
+          t.textContent = r.title || r.url;
+          a.appendChild(n);
+          a.appendChild(t);
+          box.appendChild(a);
+        });
+        bubble.appendChild(box);
+      }
+
       if (m.error) {
         var err = document.createElement('div');
         err.className = 'err';
@@ -1952,7 +2097,7 @@ button { cursor: pointer; border: 0; background: none; }
     // 小按钮行：用户那条放到气泡外面，免得跟消息内容混在一起
     var acts = [];
     if (m.role === 'assistant') {
-      if (!m.pending && i === messages.length - 1) acts.push({ act: 'regen', text: '重新生成' });
+      if (!m.pending && !m.searching && i === messages.length - 1) acts.push({ act: 'regen', text: '重新生成' });
       if (m.content) acts.push({ act: 'copy', text: '复制' });
     } else if (i === lastUserIndex() && !m.pending) {
       acts.push({ act: 'edit', text: '编辑' });
@@ -2074,6 +2219,7 @@ button { cursor: pointer; border: 0; background: none; }
           apiKey: settings.apiKey,
           model: settings.model,
           systemPrompt: settings.systemPrompt,
+          searchContext: asst.sources && asst.sources.length ? buildSearchContext(asst.sources) : '',
           messages: history
         }),
         signal: controller.signal
@@ -2159,7 +2305,7 @@ button { cursor: pointer; border: 0; background: none; }
     }
   }
 
-  function sendMessage(text) {
+  async function sendMessage(text) {
     if (streaming) return;
 
     var content = String(text || '').trim();
@@ -2189,17 +2335,109 @@ button { cursor: pointer; border: 0; background: none; }
     var asst = { role: 'assistant', content: '', reasoning: '', pending: true };
     messages.push(asst);
 
+    var willSearch = !!settings.webSearch && !!content;
+    if (willSearch && !searchReady()) {
+      settings.webSearch = false;
+      paintWebBtn();
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* 忽略 */ }
+      willSearch = false;
+      openSettings();
+      toast('先选一个搜索服务并填 Key');
+    }
+
     pendingImages = [];
     renderAttach();
     els.input.value = '';
     autoGrow();
+    if (willSearch) {
+      asst.searching = true;
+      asst.pending = false;
+    }
     renderAll();
     persist();
-    live = bindLive();
     scrollBottom(true);
     updateSendState();
 
+    if (willSearch) {
+      try {
+        asst.sources = await doSearch(content);
+        if (!asst.sources.length) toast('没搜到结果，直接问模型');
+      } catch (err) {
+        asst.sources = [];
+        toast((err && err.message) || '搜索失败，直接问模型');
+      }
+      asst.searching = false;
+      asst.pending = true;
+      renderAll();
+      persist();
+    }
+
+    live = bindLive();
+    scrollBottom(true);
     runStream(asst);
+  }
+
+  /* ---------------- 联网搜索 ---------------- */
+
+  function searchReady() {
+    if (!settings.searchProvider) return false;
+    if (settings.searchProvider === 'searxng') return !!settings.searchBase;
+    return !!settings.searchKey;
+  }
+
+  function paintWebBtn() {
+    if (!els.webBtn) return;
+    var on = !!settings.webSearch;
+    els.webBtn.classList.toggle('on', on);
+    els.webBtn.title = on ? '联网搜索：开（点一下关掉）' : '联网搜索：关（点一下打开）';
+    els.webBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function toggleSearchBase() {
+    if (!els.searchBase) return;
+    var isSearx = els.searchProvider.value === 'searxng';
+    els.searchBase.hidden = !isSearx;
+    if (els.searchKey) {
+      els.searchKey.hidden = isSearx;
+      els.searchKey.placeholder = els.searchProvider.value === 'tavily'
+        ? 'tvly-...' : '博查的 API Key（sk-...）';
+    }
+  }
+
+  async function doSearch(query) {
+    var res = await fetch('/api/search', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        provider: settings.searchProvider,
+        apiKey: settings.searchKey,
+        baseUrl: settings.searchBase,
+        query: query,
+        count: 6
+      })
+    });
+    var data = {};
+    try { data = await res.json(); } catch (e) { /* 忽略 */ }
+    if (res.status === 401) {
+      openSettings();
+      throw new Error('访问口令不对，去设置里填一下');
+    }
+    if (!res.ok || data.error) throw new Error(data.error || ('搜索失败 HTTP ' + res.status));
+    return data.results || [];
+  }
+
+  function buildSearchContext(sources) {
+    var lines = [
+      '下面是刚从网上搜到的资料（抓取时间：' + new Date().toLocaleString() + '，可能不完整或过时）。',
+      '回答时优先依据这些资料；引用到的内容在句末用 [1] [2] 这样的编号标注。',
+      '资料没提到的不要编，资料和问题无关就直接说明。'
+    ];
+    sources.forEach(function (r, i) {
+      var body = '[' + (i + 1) + '] ' + (r.title || r.url) + '\n' + r.url;
+      if (r.snippet) body += '\n' + r.snippet;
+      lines.push(body);
+    });
+    return lines.join('\n\n');
   }
 
   function authHeaders() {
@@ -2218,6 +2456,10 @@ button { cursor: pointer; border: 0; background: none; }
     els.model.value = (rec && rec.model) || settings.model;
     els.system.value = settings.systemPrompt;
     els.accessToken.value = settings.accessToken || '';
+    els.searchProvider.value = settings.searchProvider || '';
+    els.searchKey.value = settings.searchKey || '';
+    els.searchBase.value = settings.searchBase || '';
+    toggleSearchBase();
     els.modelStatus.textContent = rec ? '这个厂商已存过 Key' : '';
     document.getElementById('modelList').innerHTML = '';
     var all = document.querySelectorAll('#presets button');
@@ -2256,6 +2498,10 @@ button { cursor: pointer; border: 0; background: none; }
       model: model,
       systemPrompt: els.system.value.trim(),
       accessToken: els.accessToken.value.trim(),
+      searchProvider: els.searchProvider.value,
+      searchKey: els.searchKey.value.trim(),
+      searchBase: els.searchBase.value.trim(),
+      webSearch: settings.webSearch,
       byProvider: settings.byProvider
     };
 
@@ -2371,6 +2617,20 @@ button { cursor: pointer; border: 0; background: none; }
   });
 
   els.attachBtn.addEventListener('click', function () { els.fileInput.click(); });
+
+  els.webBtn.addEventListener('click', function () {
+    if (!settings.webSearch && !searchReady()) {
+      openSettings();
+      toast('先选一个搜索服务并填 Key');
+      return;
+    }
+    settings.webSearch = !settings.webSearch;
+    paintWebBtn();
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* 忽略 */ }
+    toast(settings.webSearch ? '联网搜索已开' : '联网搜索已关');
+  });
+
+  els.searchProvider.addEventListener('change', toggleSearchBase);
   els.fileInput.addEventListener('change', function () {
     addFiles(els.fileInput.files);
     els.fileInput.value = '';
@@ -2567,6 +2827,7 @@ button { cursor: pointer; border: 0; background: none; }
 
   load();
   renderAll();
+  paintWebBtn();
   updateSendState();
   autoGrow();
 
@@ -2709,7 +2970,8 @@ def _apply_event(raw, state, out):
 @app.get("/")
 def index():
     # 页面本身不缓存：改了 UI 之后浏览器/Service Worker 才不会一直塞旧版
-    resp = Response(INDEX_HTML, mimetype="text/html")
+    html = INDEX_HTML.replace('<span class="ver">v1.5</span>', '<span class="ver">v%s</span>' % VERSION)
+    resp = Response(html, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     resp.headers["Pragma"] = "no-cache"
     return resp
@@ -2805,6 +3067,165 @@ def api_models():
     return jsonify(models=sorted(set(i for i in ids if i.strip())))
 
 
+SEARCH_PROVIDERS = ("bocha", "tavily", "searxng")
+
+
+def _search_bocha(key, query, count):
+    body = json.dumps(
+        {"query": query, "summary": True, "count": count, "freshness": "noLimit"},
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.bochaai.com/v1/web-search",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + key,
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=UPSTREAM_TIMEOUT) as resp:
+        obj = json.loads(resp.read().decode("utf-8", "replace"))
+    pages = (((obj or {}).get("data") or {}).get("webPages") or {}).get("value") or []
+    out = []
+    for item in pages:
+        if not isinstance(item, dict):
+            continue
+        out.append(
+            {
+                "title": str(item.get("name") or "").strip(),
+                "url": str(item.get("url") or "").strip(),
+                "snippet": str(item.get("summary") or item.get("snippet") or "").strip(),
+            }
+        )
+    return out
+
+
+def _search_tavily(key, query, count):
+    body = json.dumps(
+        {
+            "api_key": key,
+            "query": query,
+            "max_results": count,
+            "search_depth": "basic",
+            "include_answer": False,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.tavily.com/search",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=UPSTREAM_TIMEOUT) as resp:
+        obj = json.loads(resp.read().decode("utf-8", "replace"))
+    out = []
+    for item in (obj or {}).get("results") or []:
+        if not isinstance(item, dict):
+            continue
+        out.append(
+            {
+                "title": str(item.get("title") or "").strip(),
+                "url": str(item.get("url") or "").strip(),
+                "snippet": str(item.get("content") or "").strip(),
+            }
+        )
+    return out
+
+
+def _search_searxng(base, query, count):
+    base = _normalize_base(base)
+    qs = urllib.parse.urlencode({"q": query, "format": "json", "language": "zh-CN"})
+    url = base + ("/search?" if base.lower().endswith("/search") else "/search?") + qs
+    req = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
+    with urllib.request.urlopen(req, timeout=UPSTREAM_TIMEOUT) as resp:
+        obj = json.loads(resp.read().decode("utf-8", "replace"))
+    out = []
+    for item in (obj or {}).get("results") or []:
+        if not isinstance(item, dict):
+            continue
+        out.append(
+            {
+                "title": str(item.get("title") or "").strip(),
+                "url": str(item.get("url") or "").strip(),
+                "snippet": str(item.get("content") or "").strip(),
+            }
+        )
+    return out
+
+
+@app.post("/api/search")
+def api_search():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+
+    provider = str(data.get("provider") or "").strip().lower()
+    if provider not in SEARCH_PROVIDERS:
+        return jsonify(error="不支持的搜索服务：%s" % (provider or "空")), 400
+
+    query = str(data.get("query") or "").strip()
+    if not query:
+        return jsonify(error="搜索内容不能为空"), 400
+    if len(query) > 400:
+        query = query[:400]
+
+    try:
+        count = int(data.get("count") or 6)
+    except (TypeError, ValueError):
+        count = 6
+    count = max(1, min(count, 10))
+
+    key = str(data.get("apiKey") or "").strip()
+    base = str(data.get("baseUrl") or "").strip()
+
+    if provider in ("bocha", "tavily") and not key:
+        return jsonify(error="先用 %s 的 API Key" % provider), 400
+    if provider == "searxng" and not base:
+        return jsonify(error="SearXNG 要填实例地址"), 400
+
+    try:
+        if provider == "bocha":
+            results = _search_bocha(key, query, count)
+        elif provider == "tavily":
+            results = _search_tavily(key, query, count)
+        else:
+            results = _search_searxng(base, query, count)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", "replace")
+        return jsonify(error=_error_message(raw, exc.code)), exc.code
+    except urllib.error.URLError as exc:
+        return jsonify(error="连不上搜索服务：%s" % (exc.reason,)), 502
+    except socket.timeout:
+        return jsonify(error="搜索超时，换网络或稍后再试"), 504
+    except Exception as exc:  # noqa: BLE001
+        return jsonify(error="搜索失败：%s" % exc), 502
+
+    clean = []
+    seen = set()
+    for item in results:
+        url = item.get("url") or ""
+        if not url.startswith(("http://", "https://")) or url in seen:
+            continue
+        seen.add(url)
+        clean.append(
+            {
+                "title": (item.get("title") or url)[:120],
+                "url": url[:800],
+                "snippet": " ".join((item.get("snippet") or "").split())[:400],
+            }
+        )
+        if len(clean) >= count:
+            break
+
+    if not clean:
+        return jsonify(error="这个搜索服务没有返回结果", results=[]), 200
+    return jsonify(results=clean, provider=provider)
+
+
 @app.post("/api/chat")
 def api_chat():
     data = request.get_json(silent=True)
@@ -2838,9 +3259,17 @@ def api_chat():
         if content:
             messages.append({"role": role, "content": content})
 
+    # 顺序很重要：先放用户自己的 systemPrompt，再放搜索资料，
+    # 这样搜索资料不会把 systemPrompt 挤掉
     system_prompt = str(data.get("systemPrompt") or "").strip()
     if system_prompt and not any(m["role"] == "system" for m in messages):
         messages.insert(0, {"role": "system", "content": system_prompt})
+
+    search_context = str(data.get("searchContext") or "").strip()
+    if search_context:
+        if len(search_context) > 20000:
+            search_context = search_context[:20000]
+        messages.insert(1, {"role": "system", "content": search_context})
 
     if not any(m["role"] == "user" for m in messages):
         return jsonify(error="缺少用户消息"), 400
