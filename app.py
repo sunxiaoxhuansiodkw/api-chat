@@ -59,6 +59,7 @@ app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
 IMAGE_PART_LIMIT = 8 * 1024 * 1024  # 单张 dataURL 上限（约 6MB 原图）
 
 
+
 def _clean_content(content, allow_image):
     """把消息内容收敛成两种安全形态：纯字符串，或 [{type:text}, {type:image_url}]"""
     if isinstance(content, str):
@@ -94,7 +95,7 @@ def _clean_content(content, allow_image):
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.8"
+VERSION = "1.9"
 
 # ---------------------------------------------------------------------------
 # 访问口令：/api/* 必须带 X-Auth-Token，否则谁都能拿它当免费代理
@@ -160,8 +161,8 @@ def _guard_api():
 # ---------------------------------------------------------------------------
 
 MANIFEST = {
-    "name": "API 聊天",
-    "short_name": "API 聊天",
+    "name": "吃白饭的大肥鱼",
+    "short_name": "大肥鱼",
     "description": "接任意 OpenAI 兼容接口的聊天应用",
     "lang": "zh-CN",
     "start_url": "/",
@@ -189,7 +190,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v11';
+const CACHE = 'api-chat-v12';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -245,11 +246,11 @@ INDEX_HTML = r"""<!doctype html>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="API 聊天">
+<meta name="apple-mobile-web-app-title" content="吃白饭的大肥鱼">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<title>API 聊天</title>
+<title>吃白饭的大肥鱼</title>
 <style>
 :root {
   color-scheme: dark;
@@ -408,24 +409,36 @@ button { cursor: pointer; border: 0; background: none; }
 .head-text { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .head-text h1 {
   margin: 0;
+  flex: 0 0 auto;
   font-size: 15px;
   font-weight: 650;
   letter-spacing: 0.2px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .badge {
-  max-width: 150px;
-  padding: 2px 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 110px;
+  padding: 2px 7px;
   border-radius: 99px;
   border: 1px solid rgba(91, 140, 255, 0.24);
   background: rgba(91, 140, 255, 0.1);
   color: var(--accent-ink);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 9.5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+@media (max-width: 440px) {
+  .ver { display: none; }
+  .head-text h1 { font-size: 14.5px; }
+}
+@media (max-width: 380px) {
+  .badge { display: none; }
 }
 
 .icon {
@@ -675,7 +688,7 @@ button { cursor: pointer; border: 0; background: none; }
 .composer-wrap {
   position: relative;
   z-index: 3;
-  padding: 6px 12px calc(10px + env(safe-area-inset-bottom));
+  padding: 6px 12px calc(20px + env(safe-area-inset-bottom));
   background: linear-gradient(to top, var(--bg) 58%, transparent);
 }
 
@@ -879,7 +892,6 @@ button { cursor: pointer; border: 0; background: none; }
   background: transparent;
 }
 .msg.assistant .avatar { background: #4d6bfe; }
-.logo { background: linear-gradient(135deg, #4d6bfe, #6f83ff); }
 .send { background: #4d6bfe; box-shadow: 0 6px 16px rgba(77, 107, 254, 0.3); }
 .msg.user .bubble { background: #4d6bfe; }
 
@@ -887,7 +899,7 @@ button { cursor: pointer; border: 0; background: none; }
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(104px + env(safe-area-inset-bottom));
+  bottom: calc(140px + env(safe-area-inset-bottom));
   transform: translate(-50%, 10px);
   z-index: 60;
   max-width: 86vw;
@@ -926,11 +938,12 @@ button { cursor: pointer; border: 0; background: none; }
 }
 
 /* ---------- v1.8：联网搜索 ---------- */
-.attach.on {
+.tool.on {
   color: var(--accent-ink);
-  background: var(--ov-3);
+  border-color: rgba(91, 140, 255, 0.45);
+  background: rgba(91, 140, 255, 0.12);
 }
-.attach.on svg { animation: webPulse 2.4s ease-in-out infinite; }
+.tool.on svg { animation: webPulse 2.4s ease-in-out infinite; }
 @keyframes webPulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
 
 .srch-state {
@@ -985,19 +998,30 @@ button { cursor: pointer; border: 0; background: none; }
 }
 
 /* ---------- v1.5：图片附件 ---------- */
-.attach {
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
-  align-self: flex-end;
-  margin: 2px 0 2px 0;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  color: var(--muted);
+/* 输入框下面那排小按钮（附件 / 联网搜索） */
+.tools {
+  display: flex;
+  gap: 8px;
+  max-width: 760px;
+  margin: 9px auto 0;
+  padding: 0 3px;
 }
-.attach:hover { background: var(--ov-2); color: var(--text); }
-.attach svg { width: 17px; height: 17px; }
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 33px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--ov-5);
+  color: var(--muted);
+  font-size: 12.5px;
+  transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+.tool svg { width: 15px; height: 15px; flex: 0 0 15px; }
+.tool:active { transform: scale(0.97); }
+.tool:hover { color: var(--text); border-color: var(--line-2); }
 
 .attach-strip {
   display: flex;
@@ -1148,7 +1172,7 @@ button { cursor: pointer; border: 0; background: none; }
       </svg>
     </div>
     <div class="head-text">
-      <h1>API 聊天</h1>
+      <h1>吃白饭的大肥鱼</h1>
       <span class="badge" id="modelBadge">deepseek-chat</span>
       <span class="ver">v1.5</span>
     </div>
@@ -1195,17 +1219,6 @@ button { cursor: pointer; border: 0; background: none; }
     </div>
     <div class="attach-strip" id="attachStrip" hidden></div>
     <div class="composer">
-      <button class="attach" id="attachBtn" type="button" aria-label="加图片" title="加图片">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21.2 12.2 12.6 20.8a5.5 5.5 0 0 1-7.8-7.8l8.7-8.7a3.6 3.6 0 0 1 5.1 5.1l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l8-8"/>
-        </svg>
-      </button>
-      <button class="attach" id="webBtn" type="button" aria-label="联网搜索" title="联网搜索">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="9"/>
-          <path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/>
-        </svg>
-      </button>
       <textarea id="input" rows="1" placeholder="说点什么…" enterkeyhint="send" aria-label="输入消息"></textarea>
       <button class="send" id="sendBtn" type="button" aria-label="发送">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1214,6 +1227,21 @@ button { cursor: pointer; border: 0; background: none; }
       </button>
       <button class="send stop" id="stopBtn" type="button" aria-label="停止生成" hidden>
         <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+      </button>
+    </div>
+    <div class="tools">
+      <button class="tool" id="attachBtn" type="button" aria-label="加图片" title="加图片">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.2 12.2 12.6 20.8a5.5 5.5 0 0 1-7.8-7.8l8.7-8.7a3.6 3.6 0 0 1 5.1 5.1l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l8-8"/>
+        </svg>
+        <span>附件</span>
+      </button>
+      <button class="tool" id="webBtn" type="button" aria-label="联网搜索" title="联网搜索">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/>
+        </svg>
+        <span>联网搜索</span>
       </button>
     </div>
     <input type="file" id="fileInput" accept="image/*" multiple hidden>
