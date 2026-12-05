@@ -94,7 +94,7 @@ def _clean_content(content, allow_image):
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.8.1"
+VERSION = "1.8"
 
 # ---------------------------------------------------------------------------
 # 访问口令：/api/* 必须带 X-Auth-Token，否则谁都能拿它当免费代理
