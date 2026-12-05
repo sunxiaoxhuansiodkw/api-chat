@@ -3300,6 +3300,12 @@ def api_chat():
             raw = exc.read().decode("utf-8", "replace")
             yield _sse({"type": "error", "status": exc.code, "message": _error_message(raw, exc.code)})
             return
+        except urllib.error.URLError as exc:
+            yield _sse({"type": "error", "message": "连不上接口地址：%s" % (exc.reason,)})
+            return
+        except socket.timeout:
+            yield _sse({"type": "error", "message": "接口地址超时，没响应"})
+            return
         except Exception as exc:  # noqa: BLE001
             yield _sse({"type": "error", "message": "连接失败：%s" % exc})
             return

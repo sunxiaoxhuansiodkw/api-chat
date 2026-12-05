@@ -34,6 +34,14 @@
 
 用法：设置 → 联网搜索 选一个 → 填 Key（SearXNG 填地址）→ 保存 → 点输入框左边的地球按钮点亮。开着它每次提问都会先搜，不想要就点灭。
 
+不想申请 Key、也不想搭 SearXNG？仓库里带了 `tools/search_server.py`，只用 Python 标准库，抓 Bing 的 RSS，接口形制跟 SearXNG 一致：
+
+```bash
+python3 tools/search_server.py        # 默认 127.0.0.1:8080
+```
+
+然后设置里选 SearXNG，地址填 `http://127.0.0.1:8080`。
+
 配额用完、搜不到、服务挂了，会弹一句提示然后**照常直接问模型**，不会卡住。
 
 ## 快速开始
