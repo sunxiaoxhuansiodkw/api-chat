@@ -94,7 +94,7 @@ def _clean_content(content, allow_image):
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.8"
+VERSION = "1.8.1"
 
 # ---------------------------------------------------------------------------
 # 访问口令：/api/* 必须带 X-Auth-Token，否则谁都能拿它当免费代理
@@ -189,7 +189,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v10';
+const CACHE = 'api-chat-v11';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -1417,6 +1417,7 @@ button { cursor: pointer; border: 0; background: none; }
                 reasoning: m.reasoning || '',
                 error: m.error || '',
                 stopped: !!m.stopped,
+                searchQuery: String(m.searchQuery || ''),
                 sources: (Array.isArray(m.sources) ? m.sources : []).filter(function (r) {
                   return r && typeof r.url === 'string' && r.url.indexOf('http') === 0;
                 }).map(function (r) {
@@ -1532,6 +1533,7 @@ button { cursor: pointer; border: 0; background: none; }
                 reasoning: m.reasoning || '',
                 error: m.error || '',
                 stopped: m.stopped || false,
+                searchQuery: m.searchQuery || '',
                 sources: (m.sources || []).slice()
               };
             })
@@ -2056,7 +2058,8 @@ button { cursor: pointer; border: 0; background: none; }
       if (m.searching) {
         var st = document.createElement('div');
         st.className = 'srch-state';
-        st.innerHTML = '<i></i>正在搜索网页…';
+        st.innerHTML = '<i></i>';
+        st.appendChild(document.createTextNode('正在搜索：' + (m.searchQuery || '…')));
         bubble.appendChild(st);
       }
 
@@ -2219,7 +2222,7 @@ button { cursor: pointer; border: 0; background: none; }
           apiKey: settings.apiKey,
           model: settings.model,
           systemPrompt: settings.systemPrompt,
-          searchContext: asst.sources && asst.sources.length ? buildSearchContext(asst.sources) : '',
+          searchContext: asst.sources && asst.sources.length ? buildSearchContext(asst.sources, asst.searchQuery) : '',
           messages: history
         }),
         signal: controller.signal
@@ -2335,7 +2338,7 @@ button { cursor: pointer; border: 0; background: none; }
     var asst = { role: 'assistant', content: '', reasoning: '', pending: true };
     messages.push(asst);
 
-    var willSearch = !!settings.webSearch && !!content;
+    var willSearch = !!settings.webSearch && !!content && !isMetaQuestion(content);
     if (willSearch && !searchReady()) {
       settings.webSearch = false;
       paintWebBtn();
@@ -2359,8 +2362,11 @@ button { cursor: pointer; border: 0; background: none; }
     updateSendState();
 
     if (willSearch) {
+      var sq = toSearchQuery(content);
+      asst.searchQuery = sq;
+      renderAll();
       try {
-        asst.sources = await doSearch(content);
+        asst.sources = await doSearch(sq);
         if (!asst.sources.length) toast('没搜到结果，直接问模型');
       } catch (err) {
         asst.sources = [];
@@ -2404,6 +2410,34 @@ button { cursor: pointer; border: 0; background: none; }
     }
   }
 
+  // 把口语整句洗成能搜的词。注意别过度清洗：
+  // 「我的世界怎么玩」里的"我的"是名词的一部分，不能被当成代词删掉
+  function toSearchQuery(text) {
+    var q = String(text || '')
+      .replace(/[，。！？、；：""''（）\[\]【】《》…~～,.!?;:]/g, ' ')
+      .replace(/^\s*(帮我|麻烦你|麻烦|请帮我|请问|请|能不能|可不可以|你可以|我想问|我想知道|想问一下|问一下|查一下|查查|搜一下|搜搜|搜一搜|找一下|看看)\s*/, '')
+      .replace(/^\s*(帮我|麻烦你|麻烦|请帮我|请问|请|能不能|可不可以|你可以|我想问|我想知道|想问一下|问一下|查一下|查查|搜一下|搜搜|搜一搜|找一下|看看)\s*/, '')
+      .replace(/^\s*(我|你)(想问|想|要|觉得|感觉|看|说)\s*/, '')
+      .replace(/(你知道吗|你知道|你晓得吗|你说说|你说是吧|是不是|对不对|有没有|行不行|好不好)/g, ' ')
+      .replace(/[吗呢吧啊呀哦嘛哈呗]+$/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (q.length < 2) q = String(text || '').replace(/\s+/g, ' ').trim();
+    // 只丢一个「新闻」进去，搜回来是一堆门户首页；带上今天才有用
+    if (/^(新闻|热点|资讯|时事|大事)$/.test(q)) q = '今日' + q;
+    if (q.length > 50) q = q.slice(0, 50);
+    return q;
+  }
+
+  // 问"联网开没开""你怎么不搜"这种关于设置本身的句子，搜了只会返回垃圾
+  function isMetaQuestion(text) {
+    var t = String(text || '').replace(/\s+/g, '');
+    if (t.length > 30) return false;
+    if (/(联网|搜索|上网|实时|抓取)/.test(t) && /(吗|呢|吧|了|没|不|开|关|有没有|为什么|怎么)/.test(t)) return true;
+    if (/^(你好|在吗|测试|哈哈|嗯|哦|啊)+$/.test(t)) return true;
+    return false;
+  }
+
   async function doSearch(query) {
     var res = await fetch('/api/search', {
       method: 'POST',
@@ -2426,11 +2460,11 @@ button { cursor: pointer; border: 0; background: none; }
     return data.results || [];
   }
 
-  function buildSearchContext(sources) {
+  function buildSearchContext(sources, searchWord) {
     var lines = [
-      '下面是刚从网上搜到的资料（抓取时间：' + new Date().toLocaleString() + '，可能不完整或过时）。',
+      '下面是刚从网上搜到的资料（搜索词：' + (searchWord || '未知') + '，抓取时间：' + new Date().toLocaleString() + '，可能不完整或过时）。',
       '回答时优先依据这些资料；引用到的内容在句末用 [1] [2] 这样的编号标注。',
-      '资料没提到的不要编，资料和问题无关就直接说明。'
+      '如果这些资料和用户的问题无关（搜歪了），直接用一句话说明「我搜到的是别的东西，没查到相关的」，然后可以凭你自己的知识回答，但不要假装资料里有。'
     ];
     sources.forEach(function (r, i) {
       var body = '[' + (i + 1) + '] ' + (r.title || r.url) + '\n' + r.url;
@@ -3269,7 +3303,8 @@ def api_chat():
     if search_context:
         if len(search_context) > 20000:
             search_context = search_context[:20000]
-        messages.insert(1, {"role": "system", "content": search_context})
+        pos = 1 if messages and messages[0]["role"] == "system" else 0
+        messages.insert(pos, {"role": "system", "content": search_context})
 
     if not any(m["role"] == "user" for m in messages):
         return jsonify(error="缺少用户消息"), 400
