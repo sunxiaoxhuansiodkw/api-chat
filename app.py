@@ -95,7 +95,7 @@ def _clean_content(content, allow_image):
 
 PORT = int(os.environ.get("PORT", "5000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
-VERSION = "1.9"
+VERSION = "2.0"
 
 # ---------------------------------------------------------------------------
 # 访问口令：/api/* 必须带 X-Auth-Token，否则谁都能拿它当免费代理
@@ -190,7 +190,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v12';
+const CACHE = 'api-chat-v13';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -296,6 +296,7 @@ INDEX_HTML = r"""<!doctype html>
   --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC",
     "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --read: 1;
 }
 
 :root[data-theme="light"] {
@@ -516,7 +517,7 @@ button { cursor: pointer; border: 0; background: none; }
   user-select: none;
 }
 
-.utext { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.utext { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: calc(15px * var(--read)); line-height: 1.65; }
 
 /* 思考过程 */
 .reasoning {
@@ -546,15 +547,15 @@ button { cursor: pointer; border: 0; background: none; }
 }
 
 /* Markdown */
-.md { font-size: 15px; line-height: 1.72; word-break: break-word; }
+.md { font-size: calc(15px * var(--read)); line-height: 1.72; word-break: break-word; }
 .md > *:first-child { margin-top: 0 !important; }
 .md > *:last-child { margin-bottom: 0 !important; }
 .md p { margin: 0 0 9px; }
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 16px 0 7px; line-height: 1.4; font-weight: 650; }
-.md h1 { font-size: 20px; }
-.md h2 { font-size: 18px; }
-.md h3 { font-size: 16.5px; }
-.md h4, .md h5, .md h6 { font-size: 15.5px; }
+.md h1 { font-size: 1.34em; }
+.md h2 { font-size: 1.2em; }
+.md h3 { font-size: 1.1em; }
+.md h4, .md h5, .md h6 { font-size: 1.03em; }
 .md ul, .md ol { margin: 0 0 9px; padding-left: 21px; }
 .md li { margin: 2px 0; }
 .md blockquote {
@@ -578,6 +579,32 @@ button { cursor: pointer; border: 0; background: none; }
   font-family: var(--mono);
   font-size: 0.87em;
 }
+
+.tbl { margin: 10px 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; -webkit-overflow-scrolling: touch; }
+.tbl table { border-collapse: collapse; width: 100%; min-width: 100%; font-size: calc(13.5px * var(--read)); }
+.tbl th, .tbl td { padding: 7px 11px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.tbl th { background: var(--ov-3); font-weight: 650; color: var(--text-strong); }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl td { color: var(--text); }
+
+.meta {
+  margin-top: 7px;
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.seg { display: flex; gap: 6px; }
+.seg button {
+  flex: 1;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--ov-5);
+  color: var(--muted);
+  font-size: 13px;
+}
+.seg button.on { border-color: rgba(91, 140, 255, 0.5); background: rgba(91, 140, 255, 0.13); color: var(--accent-ink); }
 
 .code { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--code-bg); }
 .code-h {
@@ -896,6 +923,9 @@ button { cursor: pointer; border: 0; background: none; }
 .msg.user .bubble { background: #4d6bfe; }
 
 /* ---------- Toast ---------- */
+.exp-row { display: flex; gap: 8px; margin: 4px 0 10px; }
+.exp-row .btn { flex: 1; }
+
 .toast {
   position: fixed;
   left: 50%;
@@ -1311,6 +1341,21 @@ button { cursor: pointer; border: 0; background: none; }
       <textarea id="setSystem" rows="2" placeholder="例如：你是一个说话简短、温柔的朋友。"></textarea>
     </label>
 
+    <div class="field">
+      <span>阅读字号</span>
+      <div class="seg" id="setScale">
+        <button type="button" data-v="0.88">小</button>
+        <button type="button" data-v="1">标准</button>
+        <button type="button" data-v="1.16">大</button>
+      </div>
+    </div>
+
+    <label class="field">
+      <span>发送上下文（最近几条）</span>
+      <input id="setMaxCtx" type="number" min="0" max="60" step="1" value="20" inputmode="numeric">
+      <div class="model-status">0 = 不限。条数越多越贵、越慢，默认只发最近 20 条</div>
+    </label>
+
     <div class="sheet-foot">
       <button class="btn" id="cancelSettings" type="button">取消</button>
       <button class="btn primary" id="saveSettings" type="button">保存</button>
@@ -1327,6 +1372,10 @@ button { cursor: pointer; border: 0; background: none; }
     <h2 id="convosTitle">对话</h2>
     <p class="sub">点一条切换，右边的笔改名字、叉删掉</p>
     <div class="cv-list" id="cvList"></div>
+    <div class="exp-row">
+      <button class="btn" id="exportMd" type="button">导出 Markdown</button>
+      <button class="btn" id="exportJson" type="button">导出 JSON</button>
+    </div>
     <div class="sheet-foot">
       <button class="btn" id="closeConvos" type="button">关闭</button>
       <button class="btn primary" id="newConvoBtn" type="button">新建对话</button>
@@ -1352,6 +1401,8 @@ button { cursor: pointer; border: 0; background: none; }
     searchKey: '',
     searchBase: '',
     webSearch: false,
+    fontScale: 1,
+    maxCtx: 20,
     byProvider: {}
   };
 
@@ -1394,8 +1445,15 @@ button { cursor: pointer; border: 0; background: none; }
     fileInput: $('#fileInput'),
     convosModal: $('#convosModal'),
     cvList: $('#cvList'),
-    editBar: $('#editBar')
+    editBar: $('#editBar'),
+    scale: $('#setScale'),
+    maxCtx: $('#setMaxCtx')
   };
+
+  function applyReadScale() {
+    var v = Number(settings.fontScale) || 1;
+    document.documentElement.style.setProperty('--read', String(v));
+  }
 
   /* ---------------- 存储 ---------------- */
 
@@ -1410,6 +1468,7 @@ button { cursor: pointer; border: 0; background: none; }
         settings.byProvider = {};
       }
       // 1.0/1.1 升级上来：把当前这一份配置登记成「这个厂商的记忆」
+      applyReadScale();
       if (settings.baseUrl && settings.apiKey && !settings.byProvider[normBase(settings.baseUrl)]) {
         settings.byProvider[normBase(settings.baseUrl)] = {
           key: settings.apiKey,
@@ -1562,7 +1621,9 @@ button { cursor: pointer; border: 0; background: none; }
                 error: m.error || '',
                 stopped: m.stopped || false,
                 searchQuery: m.searchQuery || '',
-                sources: (m.sources || []).slice()
+                sources: (m.sources || []).slice(),
+                elapsed: m.elapsed || 0,
+                model: m.model || ''
               };
             })
           };
@@ -1797,10 +1858,45 @@ button { cursor: pointer; border: 0; background: none; }
     }
   }
 
+  var speakingIdx = -1;
+
+  function stopSpeak() {
+    speakingIdx = -1;
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+  }
+
+  function speakMsg(i) {
+    var m = messages[i];
+    if (!m || !m.content) return;
+    if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) {
+      toast('这个浏览器不支持朗读');
+      return;
+    }
+    if (speakingIdx === i) {
+      stopSpeak();
+      renderAll();
+      return;
+    }
+    stopSpeak();
+    var plain = String(m.content)
+      .replace(/```[\s\S]*?```/g, ' 代码块，跳过 ')
+      .replace(/\[(.*?)\]\(.*?\)/g, '$1')
+      .replace(/[*#`>_~]/g, ' ');
+    var u = new SpeechSynthesisUtterance(plain);
+    u.lang = 'zh-CN';
+    u.rate = 1;
+    speakingIdx = i;
+    u.onend = function () { if (speakingIdx === i) { speakingIdx = -1; renderAll(); } };
+    u.onerror = function () { if (speakingIdx === i) { speakingIdx = -1; renderAll(); } };
+    window.speechSynthesis.speak(u);
+    renderAll();
+  }
+
   function onMsgAction(act, i) {
     if (act === 'edit') startEdit(i);
     else if (act === 'regen') regenerate();
     else if (act === 'copy') copyText(messages[i] && messages[i].content, '已复制这条回复');
+    else if (act === 'speak') speakMsg(i);
   }
 
   /* ---------------- 图片附件 ---------------- */
@@ -1986,6 +2082,29 @@ button { cursor: pointer; border: 0; background: none; }
         continue;
       }
 
+      // 表格：一行有 |，下一行是 |---|--- 这种分隔线
+      if (line.indexOf('|') >= 0 && i + 1 < lines.length &&
+          /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(lines[i + 1].trim())) {
+        flush();
+        var splitRow = function (row) {
+          var t = row.trim().replace(/^\|/, '').replace(/\|$/, '');
+          return t.split('|').map(function (c) { return c.trim(); });
+        };
+        var head = splitRow(line);
+        i += 2;
+        var rows = [];
+        while (i < lines.length && lines[i].trim() && lines[i].indexOf('|') >= 0) {
+          rows.push(splitRow(lines[i].trim()));
+          i++;
+        }
+        var th = head.map(function (c) { return '<th>' + inline(c) + '</th>'; }).join('');
+        var tb = rows.map(function (r) {
+          return '<tr>' + r.map(function (c) { return '<td>' + inline(c) + '</td>'; }).join('') + '</tr>';
+        }).join('');
+        out.push('<div class="tbl"><table><thead><tr>' + th + '</tr></thead><tbody>' + tb + '</tbody></table></div>');
+        continue;
+      }
+
       if (/^([-*+]|\d+[.)])\s+/.test(line)) {
         flush();
         var ordered = /^\d/.test(line);
@@ -2083,6 +2202,14 @@ button { cursor: pointer; border: 0; background: none; }
       }
       bubble.appendChild(mdEl);
 
+      if (m.content && m.elapsed) {
+        var meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = fmtCount(m.content.length) + ' 字 · ' + (m.elapsed / 1000).toFixed(1) + ' 秒' +
+          (m.model ? ' · ' + m.model : '');
+        bubble.appendChild(meta);
+      }
+
       if (m.searching) {
         var st = document.createElement('div');
         st.className = 'srch-state';
@@ -2129,6 +2256,7 @@ button { cursor: pointer; border: 0; background: none; }
     var acts = [];
     if (m.role === 'assistant') {
       if (!m.pending && !m.searching && i === messages.length - 1) acts.push({ act: 'regen', text: '重新生成' });
+      if (m.content) acts.push({ act: 'speak', text: speakingIdx === i ? '停止' : '朗读' });
       if (m.content) acts.push({ act: 'copy', text: '复制' });
     } else if (i === lastUserIndex() && !m.pending) {
       acts.push({ act: 'edit', text: '编辑' });
@@ -2158,6 +2286,10 @@ button { cursor: pointer; border: 0; background: none; }
       els.messages.appendChild(renderMsg(messages[i], i));
     }
     els.badge.textContent = settings.model || '未设置';
+  }
+
+  function fmtCount(n) {
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
 
   function bindLive() {
@@ -2240,6 +2372,11 @@ button { cursor: pointer; border: 0; background: none; }
       }
       return { role: m.role, content: m.content };
     });
+
+    // 只发最近 N 条，省 token，也避免超长上下文直接 400
+    if (settings.maxCtx > 0 && history.length > settings.maxCtx) {
+      history = history.slice(-settings.maxCtx);
+    }
 
     try {
       var res = await fetch('/api/chat', {
@@ -2325,6 +2462,7 @@ button { cursor: pointer; border: 0; background: none; }
         asst.error = (err && err.message) || String(err);
       }
     } finally {
+      if (asst.t0) asst.elapsed = Math.max(1, Date.now() - asst.t0);
       asst.pending = false;
       streaming = false;
       controller = null;
@@ -2363,7 +2501,7 @@ button { cursor: pointer; border: 0; background: none; }
 
     var imgs = pendingImages.slice();
     messages.push({ role: 'user', content: content, images: imgs });
-    var asst = { role: 'assistant', content: '', reasoning: '', pending: true };
+    var asst = { role: 'assistant', content: '', reasoning: '', pending: true, t0: Date.now(), model: settings.model };
     messages.push(asst);
 
     var willSearch = !!settings.webSearch && !!content && !isMetaQuestion(content);
@@ -2517,6 +2655,13 @@ button { cursor: pointer; border: 0; background: none; }
     els.apiKey.value = (rec && rec.key) || settings.apiKey;
     els.model.value = (rec && rec.model) || settings.model;
     els.system.value = settings.systemPrompt;
+    if (els.maxCtx) els.maxCtx.value = String(settings.maxCtx);
+    if (els.scale) {
+      var sc = Number(settings.fontScale) || 1;
+      [].forEach.call(els.scale.children, function (b) {
+        b.classList.toggle('on', Number(b.dataset.v) === sc);
+      });
+    }
     els.accessToken.value = settings.accessToken || '';
     els.searchProvider.value = settings.searchProvider || '';
     els.searchKey.value = settings.searchKey || '';
@@ -2564,8 +2709,19 @@ button { cursor: pointer; border: 0; background: none; }
       searchKey: els.searchKey.value.trim(),
       searchBase: els.searchBase.value.trim(),
       webSearch: settings.webSearch,
+      fontScale: (function () {
+        var on = els.scale ? els.scale.querySelector('.on') : null;
+        return on ? Number(on.dataset.v) : (Number(settings.fontScale) || 1);
+      })(),
+      maxCtx: (function () {
+        var n = els.maxCtx ? parseInt(els.maxCtx.value, 10) : 20;
+        if (!isFinite(n) || n < 0) n = 20;
+        return Math.min(n, 60);
+      })(),
       byProvider: settings.byProvider
     };
+
+    applyReadScale();
 
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -2711,6 +2867,66 @@ button { cursor: pointer; border: 0; background: none; }
   });
 
   document.getElementById('convosBtn').addEventListener('click', openConvos);
+  if (els.scale) {
+    els.scale.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      [].forEach.call(els.scale.children, function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      settings.fontScale = Number(b.dataset.v) || 1;
+      applyReadScale();
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (err) { /* 忽略 */ }
+      toast('字号已改为「' + b.textContent + '」');
+    });
+  }
+
+  function exportConv(kind) {
+    var c = curConv();
+    if (!c) { toast('没有可导出的对话'); return; }
+    var stamp = new Date();
+    var day = stamp.getFullYear() + '-' +
+      ('0' + (stamp.getMonth() + 1)).slice(-2) + '-' + ('0' + stamp.getDate()).slice(-2);
+    var base = (c.title || '对话').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || '对话';
+    var text, mime, ext;
+
+    if (kind === 'json') {
+      text = JSON.stringify({
+        title: c.title || '',
+        createdAt: c.createdAt,
+        exportedAt: stamp.toISOString(),
+        messages: c.messages.map(function (m) {
+          return { role: m.role, content: m.content || '', images: m.images || [], sources: m.sources || [] };
+        })
+      }, null, 2);
+      mime = 'application/json';
+      ext = 'json';
+    } else {
+      text = '# ' + (c.title || '对话') + '\n\n' + day + '\n\n';
+      c.messages.forEach(function (m) {
+        text += (m.role === 'user' ? '## 我\n\n' : '## AI\n\n') + (m.content || '') + '\n\n';
+        if (m.sources && m.sources.length) {
+          text += m.sources.map(function (r, k) {
+            return (k + 1) + '. [' + (r.title || r.url) + '](' + r.url + ')';
+          }).join('\n') + '\n\n';
+        }
+      });
+      mime = 'text/markdown';
+      ext = 'md';
+    }
+
+    var blob = new Blob([text], { type: mime + ';charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = base + '-' + day + '.' + ext;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+    toast('已导出 ' + ext.toUpperCase());
+  }
+
+  document.getElementById('exportMd').addEventListener('click', function () { exportConv('md'); });
+  document.getElementById('exportJson').addEventListener('click', function () { exportConv('json'); });
+
   document.getElementById('closeConvos').addEventListener('click', closeConvos);
   document.getElementById('editCancel').addEventListener('click', function () { cancelEdit(); });
 
