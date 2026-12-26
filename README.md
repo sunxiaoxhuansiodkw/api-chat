@@ -1,4 +1,4 @@
-# 吃白饭的大肥鱼 · Flask + PWA（v2.0）
+# API 聊天 · Flask + PWA（v2.0）
 
 一个可以直接「添加到主屏幕」的聊天应用。聊天界面、PWA 清单、Service Worker 全部塞在 `app.py` 里，不依赖 `templates/` 和 `static/` 目录。
 

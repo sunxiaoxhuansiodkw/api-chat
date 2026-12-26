@@ -161,8 +161,8 @@ def _guard_api():
 # ---------------------------------------------------------------------------
 
 MANIFEST = {
-    "name": "吃白饭的大肥鱼",
-    "short_name": "大肥鱼",
+    "name": "API 聊天",
+    "short_name": "API 聊天",
     "description": "接任意 OpenAI 兼容接口的聊天应用",
     "lang": "zh-CN",
     "start_url": "/",
@@ -190,7 +190,7 @@ MANIFEST = {
 SW_JS = r"""/* API 聊天 · Service Worker
  * 只缓存界面资源；接口请求一律走网络，断网时界面还能打开。
  */
-const CACHE = 'api-chat-v13';
+const CACHE = 'api-chat-v14';
 const ASSETS = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -246,11 +246,11 @@ INDEX_HTML = r"""<!doctype html>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="吃白饭的大肥鱼">
+<meta name="apple-mobile-web-app-title" content="API 聊天">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<title>吃白饭的大肥鱼</title>
+<title>API 聊天</title>
 <style>
 :root {
   color-scheme: dark;
@@ -1202,7 +1202,7 @@ button { cursor: pointer; border: 0; background: none; }
       </svg>
     </div>
     <div class="head-text">
-      <h1>吃白饭的大肥鱼</h1>
+      <h1>API 聊天</h1>
       <span class="badge" id="modelBadge">deepseek-chat</span>
       <span class="ver">v1.5</span>
     </div>
